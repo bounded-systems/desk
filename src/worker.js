@@ -1079,7 +1079,13 @@ async function selectHuman(request, env, id, now) {
   return { status: 200, private: true, value: { kind: "questions", questions: await questionViews(kv, now) } };
 }
 
-export default {
+// HSTS (#79), on EVERY response the Worker returns: pages, JSON, assets, 404s,
+// 405s and redirects alike, so no route can forget it. A year, and nothing
+// else: no `preload` (a list submission is its own decision) and no
+// `includeSubDomains` (the apex has other hosts this Worker does not own).
+export const HSTS = "max-age=31536000";
+
+const router = {
   async fetch(request, env) {
     const url = new URL(request.url);
 
@@ -1403,5 +1409,15 @@ export default {
     const render =
       surface === "issues" ? renderIssues : surface === "claims" ? renderClaims : renderPrs;
     return html(render(outcome.value, Date.now(), EDGE_TTL), 200, EDGE_TTL);
+  },
+};
+
+export default {
+  async fetch(request, env) {
+    const res = await router.fetch(request, env);
+    // Copy rather than mutate: a Response from fetch() has immutable headers.
+    const out = new Response(res.body, res);
+    out.headers.set("strict-transport-security", HSTS);
+    return out;
   },
 };
