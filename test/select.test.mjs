@@ -38,7 +38,7 @@ test("keeps only unclaimed, scored, Todo issues", () => {
   ]));
   assert.deepEqual(r.items.map((i) => i.number), [1]);
   assert.deepEqual(r.withheld, {
-    todo_total: 4, claimed: 1, pull_requests: 1, unscored: 1, beyond_limit: 0,
+    todo_total: 4, claimed: 1, pull_requests: 1, unscored: 1, beyond_limit: 0, claimable: 2,
   });
 });
 
@@ -311,6 +311,30 @@ test("every count comes from the selector that owns it", () => {
   assert.equal(by.claims.count, selectClaims(boardFeed).count);
   assert.equal(by.prs.count, 1);
   assert.equal(by.ci.count, selectCi(ciFeed()).count);
+});
+
+// #77: the overview said "248 claimable" and the page it links to said "256 not
+// started" and "25 shown". The number the overview prints must be a number the
+// issues page prints, from the same field, with the same label.
+test("the overview's issues count is the issues page's own claimable figure (#77)", async () => {
+  const { renderIssues } = await import("../src/render.js");
+  const r = selectOverview(outcomes());
+  // A claimed Todo row makes the Todo total (3) differ from the claimable count (2).
+  const feedWithClaimedTodo = feed([
+    item({ number: 1, fields: { Status: "Todo", Score: 5 } }),
+    item({ number: 2, fields: { Status: "Todo", Score: 9 } }),
+    claimed({ number: 3, fields: { Status: "Todo", Score: 1 } }),
+  ]);
+  const o = selectOverview({ ...outcomes(), issues: { ok: true, value: select(feedWithClaimedTodo, 1) } });
+  const issues = o.sections.find((s) => s.key === "issues");
+  const sel = select(feedWithClaimedTodo, 1);
+  assert.equal(issues.count, sel.withheld.claimable);
+  const page = renderIssues(sel, Date.now(), 60);
+  assert.equal(issues.count, 2);
+  assert.equal(sel.withheld.todo_total, 3, "the Todo total differs, so the page must not print it as the count");
+  assert.ok(page.includes(`<div class="tile__n">${issues.count}</div><div class="tile__l">claimable</div>`),
+    "the page's tile is the same number under the same label");
+  assert.ok(!page.includes("not started"), "no second, differing figure");
 });
 
 test("a section that could not be read keeps its slot and its reason", () => {

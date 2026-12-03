@@ -487,7 +487,7 @@ function issueTiles(d) {
   const w = d.withheld || {};
   return `<div class="desk__tiles">
         ${tile(d.items.length, "shown")}
-        ${tile(w.todo_total ?? "?", "not started")}
+        ${tile(w.claimable ?? "?", "claimable")}
       </div>`;
 }
 

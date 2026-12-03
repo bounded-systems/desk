@@ -97,6 +97,11 @@ export function select(feed, limit = DEFAULT_LIMIT) {
       pull_requests: unclaimed.length - issues.length,
       unscored: issues.length - ranked.length,
       beyond_limit: Math.max(0, ranked.length - limit),
+      // THE CLAIMABLE COUNT (#77), defined once, here. The overview's "N
+      // claimable" and the issues page's tile both read this field, so the
+      // number a reader is sent to find is the number on the page they arrive
+      // at. Todo minus claimed minus PRs, which is every unclaimed Todo issue.
+      claimable: issues.length,
     },
     items: ranked.slice(0, limit).map((i) => ({
       repo: i.repo,
@@ -369,7 +374,7 @@ export function selectOverview({ issues, claims, prs, ci }, head = OVERVIEW_HEAD
     section("issues", "issues.bounded.tools", issues, (d) => ({
       // The claimable count, not the board's Todo total: this row links to a page
       // that shows exactly these, and the two numbers must be the same number.
-      count: d.withheld.todo_total - d.withheld.claimed - d.withheld.pull_requests,
+      count: d.withheld.claimable,
       shown: d.items.length,
       items: d.items.slice(0, head).map((i) => ({
         repo: i.repo, number: i.number, title: i.title, url: i.url, note: i.score.toFixed(2),
