@@ -10,6 +10,8 @@ import { listSubscriptions } from "../src/subscriptions.js";
 import { FOREST } from "../src/tokens.js";
 import { pendingApprovals } from "../src/pending.js";
 import { questionIdFrom, questionUrlFor } from "../src/questions.js";
+import { activate, loginFinish, loginStart, registerFinish, registerStart } from "../src/login.js";
+import { makeAuthenticator } from "./authenticator.mjs";
 
 const BOARD = {
   feed: "front-desk-public",
@@ -73,9 +75,9 @@ const TEST_VAPID_PUBLIC = "BExampleTestPublicKeyValue";
 /** A KV stand-in, per test, so one test's subscriptions never reach another's. */
 const kvStub = () => {
   const map = new Map();
-  // What each request COSTS. /pending and /human are unauthenticated, so the
-  // number of reads an anonymous caller can provoke is a property under test,
-  // not an implementation detail.
+  // What each request COSTS. A question's page under /human is unauthenticated
+  // and /pending answers every push wake, so the number of reads one request
+  // can provoke is a property under test, not an implementation detail.
   const counts = { get: 0, list: 0, put: 0, delete: 0 };
   return {
     map,
@@ -797,9 +799,34 @@ const approve = (body, env, host = "desk.bounded.tools", token = null) =>
     body: typeof body === "string" ? body : JSON.stringify(body),
   }), env);
 
+/**
+ * A signed-in reader's cookie. /pending is behind desk login since #74, so what
+ * it SAYS is read by someone allowed to read it; test/login.test.mjs pins the
+ * refusal. The ceremony is the real one, through login.js's own functions, so
+ * no storage layout is pinned here. Only the keeper is stubbed, and it answers
+ * as the real one does for a grant it redeems.
+ */
+async function readerCookie(env) {
+  const kv = env.SUBSCRIPTIONS;
+  const auth = await makeAuthenticator();
+  const reg = await registerStart(kv, { label: "a phone" });
+  const made = await registerFinish(kv, { ceremonyId: reg.value.ceremonyId, ...(await auth.register(reg.value.challenge)) });
+  assert.equal(made.ok, true, made.reason);
+  const keeper = async () => new Response(JSON.stringify({ redeemed: { credentialId: "a2V5aG9sZGVyLWNyZWQ" } }), { status: 200 });
+  const live = await activate(kv, { credentialId: made.value.credentialId, authorizationId: "Z3JhbnQtaWQtZnJvbS10aGUta2VlcGVy" }, Date.now(), keeper);
+  assert.equal(live.ok, true, live.reason);
+  const start = await loginStart(kv);
+  const fin = await loginFinish(kv, { ceremonyId: start.value.ceremonyId, ...(await auth.assert(start.value.challenge)) }, env);
+  assert.equal(fin.ok, true, fin.reason);
+  return fin.cookie.slice(0, fin.cookie.indexOf(";"));
+}
+
+const getAs = (cookie, host, path, env) =>
+  worker.fetch(new Request(`https://${host}${path}`, { headers: { cookie } }), env);
+
 test("/pending serves the board default until something is pending", async () => {
   const env = await vapidEnv();
-  const d = await (await get("desk.bounded.tools", "/pending", env)).json();
+  const d = await (await getAs(await readerCookie(env), "desk.bounded.tools", "/pending", env)).json();
   assert.equal(d.kind, "board");
   assert.equal(d.body, "The board changed.");
 });
@@ -812,7 +839,7 @@ test("an approval is recorded and fanned out, and /pending then names it", async
   assert.equal(res.status, 200);
   assert.equal((await res.json()).sent, 1, "the approval went out to the subscribed device");
 
-  const d = await (await get("desk.bounded.tools", "/pending", env)).json();
+  const d = await (await getAs(await readerCookie(env), "desk.bounded.tools", "/pending", env)).json();
   assert.equal(d.kind, "approval");
   assert.equal(d.title, "Approve broker-deploy");
   assert.equal(d.url, APPROVAL.url);
@@ -1347,17 +1374,19 @@ test("caller-supplied question text cannot break out of the card", async () => {
 });
 
 test("A PUSH WAKE COSTS THE SAME whether five questions are on file or five hundred", async () => {
-  // /pending is unauthenticated and is what the service worker fetches on every
-  // wake. Reading every stored question to find the open ones made an anonymous
-  // GET cost one KV read per question ever asked — records live 28 days, so the
-  // fan grew with ask volume, and past the Workers subrequest ceiling /pending
-  // fails and the phone falls back to "The board changed." (#51's own defect).
+  // /pending is what the service worker fetches on every wake (and, before #74
+  // put it behind desk login, what any anonymous caller could). Reading every
+  // stored question to find the open ones made that GET cost one KV read per
+  // question ever asked — records live 28 days, so the fan grew with ask
+  // volume, and past the Workers subrequest ceiling /pending fails and the
+  // phone falls back to "The board changed." (#51's own defect).
   const env = await vapidEnv();
   for (let i = 0; i < 200; i++) await seedQuestion(env, { id: `closed${String(i).padStart(3, "0")}`, prompt: `p${i}` });
   await seedQuestion(env, { id: "live1", prompt: "the one still open", deadline: ahead(3) });
 
+  const cookie = await readerCookie(env);
   env.SUBSCRIPTIONS.counts.get = 0;
-  const d = await (await get("desk.bounded.tools", "/pending", env)).json();
+  const d = await (await getAs(cookie, "desk.bounded.tools", "/pending", env)).json();
   assert.equal(d.body, "the one still open");
   assert.ok(env.SUBSCRIPTIONS.counts.get <= 5,
     `one wake should cost a handful of reads, not the corpus — it cost ${env.SUBSCRIPTIONS.counts.get}`);
@@ -1370,7 +1399,7 @@ test("A PUSH WAKE COSTS THE SAME whether five questions are on file or five hund
 test("a question is announced as a question, never as an approval", async () => {
   const env = await vapidEnv();
   await seedQuestion(env, { id: "open1", prompt: "who owns this?", deadline: ahead(5) });
-  const d = await (await get("desk.bounded.tools", "/pending", env)).json();
+  const d = await (await getAs(await readerCookie(env), "desk.bounded.tools", "/pending", env)).json();
   assert.equal(d.kind, "question");
   assert.equal(d.body, "who owns this?");
   assert.equal(d.url, questionUrlFor("open1"));

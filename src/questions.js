@@ -61,8 +61,9 @@ const PREFIX = "question:";
 /**
  * THE ASKABLE SET — one pointer per question a person could still answer.
  *
- * /pending is unauthenticated and is what the service worker fetches on every
- * push wake, so what it costs is what an anonymous caller can make us spend.
+ * /pending is what the service worker fetches on every push wake, so what it
+ * costs is paid on every wake (and, before #74 put it behind desk login, by
+ * any anonymous caller).
  * Reading every stored question to find the open ones made that cost grow with
  * ask volume for ever: records are kept for QUESTION_TTL_SECONDS, so a corpus
  * of hundreds of long-closed questions was hundreds of KV reads per wake, and
@@ -443,9 +444,9 @@ export async function mayAnswer(request, env) {
  * WHAT THE GATE DOES AND DOES NOT CHANGE. One question stays readable at its own
  * address, signed in or not, and an unguessable address is still not a
  * credential: it is the capability the notification hands to the person, and it
- * bounds an exposure to whoever holds one link. /pending still names the one
- * question it is raising, by the same design that already names an approval's
- * title and keeper URL (#51). Only the CORPUS moved behind the login.
+ * bounds an exposure to whoever holds one link. /pending names the one question
+ * it is raising, as it names an approval's title and keeper URL (#51), and since
+ * #74 only to a signed-in reader. Only the CORPUS moved behind the login here.
  *
  * Same predicate shape as `mayAnswer`, same admission re-read, and it gates the
  * listing only — not a wider set than it did when it refused everyone.
