@@ -406,7 +406,31 @@ const APP_HEAD = `
   <link rel="apple-touch-icon" href="/icon-460.png">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">`;
 
-function page(title, description, body, headExtra = "") {
+/**
+ * Link-preview tags (#80): what Slack, a PR body or an issue comment reads when
+ * a front-door link is pasted. Per page, from that page's own title and
+ * description, so the four hosts unfurl as four different things. `origin` is
+ * the request's own origin (the Worker knows it; nothing is hardcoded), because
+ * og:url and og:image must be absolute. The image is /icon-1024.png, which the
+ * Worker already serves. Empty when no origin is given, so a render with no
+ * request (a test, a fragment) states no URL it cannot vouch for.
+ */
+function previewTags(origin, title, description) {
+  if (!origin) return "";
+  const t = esc(title);
+  const dsc = esc(description);
+  return `
+  <meta property="og:title" content="${t}">
+  <meta property="og:description" content="${dsc}">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="${esc(origin)}/">
+  <meta property="og:image" content="${esc(origin)}/icon-1024.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="${t}">
+  <meta name="twitter:description" content="${dsc}">`;
+}
+
+function page(title, description, body, headExtra = "", origin = null) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -418,7 +442,7 @@ function page(title, description, body, headExtra = "") {
        plus-zero. The CSS was right and unreachable. -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>${esc(title)}</title>
-  <meta name="description" content="${esc(description)}">
+  <meta name="description" content="${esc(description)}">${previewTags(origin, title, description)}
   <!-- Per scheme, because one value cannot be right in both: the bar above the
        page should match the PAGE, not the brand. The manifest's splash colour
        has no such option — one value serves both launches, which is why it is
@@ -506,7 +530,7 @@ function issuesHeldBack(d) {
 }
 
 /** The claimable queue, ranked — issues.bounded.tools. */
-export function renderIssues(d, now = Date.now(), edgeTtlSeconds = 60) {
+export function renderIssues(d, now = Date.now(), edgeTtlSeconds = 60, origin = null) {
   const description =
     "What is worth picking up next, ranked by the Front Desk board itself — the same projection a session reads before it claims work.";
   return page(
@@ -518,13 +542,15 @@ export function renderIssues(d, now = Date.now(), edgeTtlSeconds = 60) {
       ${issueTiles(d)}
       ${issueRows(d)}
       <footer>${issuesHeldBack(d)}<p class="muted">Work already spoken for is not listed here — it lives at <a href="https://claims.bounded.tools">claims.bounded.tools</a>.</p>${elsewhere("issues")}</footer>`,
+    "",
+    origin,
   );
 }
 
 // ── claims.bounded.tools ─────────────────────────────────────────────────────
 
 /** What is currently claimed — claims.bounded.tools. */
-export function renderClaims(d, now = Date.now(), edgeTtlSeconds = 60) {
+export function renderClaims(d, now = Date.now(), edgeTtlSeconds = 60, origin = null) {
   const description =
     "What is already spoken for — every open board row carrying a claim, so a session can see what not to start.";
   const list = d.items.length
@@ -556,6 +582,8 @@ export function renderClaims(d, now = Date.now(), edgeTtlSeconds = 60) {
       <footer>${held}<p class="muted">This page says <em>that</em> a row is claimed, never <em>by whom</em>: the public feed
         does not carry assignees, on purpose — it publishes the board's ranking, not a roster of who is
         working on what. The claimant is named in the claim comment on the issue itself.</p>${elsewhere("claims")}</footer>`,
+    "",
+    origin,
   );
 }
 
@@ -577,7 +605,7 @@ const CLAIM_SUFFIX = {
 };
 
 /** The open PRs, prs.bounded.tools (#480/#713): newest first, per repo. */
-export function renderPrs(d, now = Date.now(), edgeTtlSeconds = 60) {
+export function renderPrs(d, now = Date.now(), edgeTtlSeconds = 60, origin = null) {
   const description =
     "Every open pull request in the org's public repos — changes awaiting a check, projected from the same board as the desk.";
   const c = d.compliance;
@@ -648,6 +676,8 @@ export function renderPrs(d, now = Date.now(), edgeTtlSeconds = 60) {
         left out of the summary. A green check says an open, claimed issue was
         named; it does not establish that the PR is the work of that claim.</p>
       ${elsewhere("prs")}</footer>`,
+    "",
+    origin,
   );
 }
 
@@ -812,7 +842,7 @@ function notifyOptIn() {
       <script src="/notify.js"></script>`;
 }
 
-export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60) {
+export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60, origin = null) {
   const description =
     "The whole desk at a glance: what is open, what is claimed, and what is worth picking up next — each summarised from the feed its own host serves.";
 
@@ -848,6 +878,7 @@ export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60) {
       <footer><p class="muted">Each host answers exactly one question, reads the feed live on every
         request, and fails closed rather than showing an empty list it cannot vouch for.</p></footer>`,
     APP_HEAD,
+    origin,
   );
 }
 

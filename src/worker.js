@@ -1381,7 +1381,7 @@ const router = {
       const status = overview.ok ? 200 : 502;
       return wantsJson
         ? json(overview, status, EDGE_TTL)
-        : html(renderOverview(overview, Date.now(), EDGE_TTL), status, EDGE_TTL, "overview");
+        : html(renderOverview(overview, Date.now(), EDGE_TTL, `https://${url.hostname}`), status, EDGE_TTL, "overview");
     }
 
     // ── a single-question host ───────────────────────────────────────────────
@@ -1408,7 +1408,7 @@ const router = {
 
     const render =
       surface === "issues" ? renderIssues : surface === "claims" ? renderClaims : renderPrs;
-    return html(render(outcome.value, Date.now(), EDGE_TTL), 200, EDGE_TTL);
+    return html(render(outcome.value, Date.now(), EDGE_TTL, `https://${url.hostname}`), 200, EDGE_TTL);
   },
 };
 
