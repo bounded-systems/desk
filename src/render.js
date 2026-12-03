@@ -786,10 +786,15 @@ function overviewSection(s) {
   // says so and points at the host that shows the rest. An EMPTY section gets
   // neither line — "all of them, in full" reads as an offer when there is
   // nothing to offer, and the heading already links to the host.
+  //
+  // THE BASIS IS STATED (#76). Claims and prs are listed repo-then-number, never
+  // ranked, so their first rows are the alphabetically-first repositories and
+  // the sentence says so. Issues is score-ranked and says nothing of the kind.
+  const basis = s.key === "claims" || s.key === "prs" ? ", by repository" : "";
   const more = !s.count
     ? ""
     : s.count > s.items.length
-      ? `<p class="muted sec__more">Showing the first ${esc(s.items.length)} of ${esc(s.count)} — the rest are at <a href="${esc(link)}">${esc(s.host)}</a>.</p>`
+      ? `<p class="muted sec__more">Showing the first ${esc(s.items.length)} of ${esc(s.count)}${basis} — the rest are at <a href="${esc(link)}">${esc(s.host)}</a>.</p>`
       : `<p class="muted sec__more">All of them, in full, at <a href="${esc(link)}">${esc(s.host)}</a>.</p>`;
 
   return `<section class="sec" id="${esc(s.key)}" aria-labelledby="${esc(s.key)}-h">
