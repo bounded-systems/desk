@@ -107,9 +107,10 @@ function stamp(generatedAt, now, edgeTtlSeconds, what = "Board", extra = "") {
   // that, rather than promising something this page cannot know.
   return `<div class="stamp" data-freshness="fresh">
         ${esc(what)} projected at <span class="mono">${when}</span>, ${esc(humanAge(ageMs))} ago.
-        Read live per request and cached at the edge for up to ${edgeTtlSeconds}s; the age shown is
-        the snapshot's own, and how far it trails the newest one depends on when the publishing lane
-        last ran.${extra}
+        This page is cached at the edge for up to ${edgeTtlSeconds}s, and the feed's own host may also
+        serve a cached copy for a further time that is not something this page can see or bound. The
+        age shown is the snapshot's own, and how far it trails the newest one depends on when the
+        publishing lane last ran.${extra}
       </div>`;
 }
 

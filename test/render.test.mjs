@@ -74,6 +74,17 @@ test("fresh: names the cache window without overclaiming what it bounds", () => 
   assert.doesNotMatch(html, /accurate to within that window/);
 });
 
+// #12: the page's own cache is one of TWO caches the snapshot passes through,
+// and the feed host's is not this Worker's to set, bound or see. The stamp must
+// not read as though 60s were the whole delay.
+test("fresh: names the feed host's cache as a second, unbounded-here delay (#12)", () => {
+  const html = renderIssues(board(), FRESH, 60);
+  assert.match(html, /feed's\s+own\s+host\s+may\s+also\s+serve\s+a\s+cached\s+copy/);
+  assert.match(html, /not\s+something\s+this\s+page\s+can\s+see\s+or\s+bound/);
+  assert.doesNotMatch(html, /accurate to within/);
+  assert.doesNotMatch(html, /Read live per request/, "the read is cached, so 'live' overclaims");
+});
+
 test("behind: hours old is reported, and reported as normal rather than broken", () => {
   const html = renderIssues(board(), AT, 60);
   assert.equal(banner(html), "stamp--behind");
