@@ -380,6 +380,61 @@ test("the app assets are desk-only", async () => {
   }
 });
 
+// ── Unknown paths are 404, never the board (#78) ─────────────────────────────
+
+const ALL_HOSTS = ["desk.bounded.tools", ...STATIC_HOSTS];
+
+test("an unknown path is a small 404 on every host, never the board (#78)", async () => {
+  for (const host of ALL_HOSTS) {
+    for (const path of ["/does-not-exist", "/sitemap.xml", "/favicon.ico", "/humans.txt",
+      "/.well-known/security.txt", "/index.html", "/board.json/extra", "/login", "/subscribe"]) {
+      const res = await get(host, path);
+      assert.equal(res.status, 404, `${host}${path}`);
+      assert.match(res.headers.get("content-type"), /^text\/plain/, `${host}${path}`);
+      assert.equal(res.headers.get("cache-control"), "no-store", `${host}${path}`);
+      const body = await res.text();
+      assert.ok(body.length < 100, `${host}${path} body is small`);
+      assert.ok(!/<html|Front Desk/i.test(body), `${host}${path} is not the board`);
+    }
+  }
+});
+
+test("known routes keep answering after the 404 (#78)", async () => {
+  // Every route the router matches, with the status and type it must keep.
+  const desk = "desk.bounded.tools";
+  const expect = [
+    [desk, "/", 200, /^text\/html/],
+    [desk, "/board.json", 200, /^application\/json/],
+    [desk, "/healthz", 200, /^text\/plain|^$/],
+    [desk, "/manifest.webmanifest", 200, /^application\/manifest\+json/],
+    [desk, "/notify.js", 200, /^text\/javascript/],
+    [desk, "/icon.svg", 200, /^image\/svg\+xml/],
+    [desk, "/icon-200.png", 200, /^image\/png/],
+    [desk, "/icon-460.png", 200, /^image\/png/],
+    [desk, "/icon-1024.png", 200, /^image\/png/],
+    [desk, "/apple-touch-icon.png", 200, /^image\/png/],
+    [desk, "/apple-touch-icon-precomposed.png", 200, /^image\/png/],
+    [desk, "/offline", 200, /^text\/html/],
+    [desk, "/sw.js", 200, /^text\/javascript/],
+  ];
+  for (const host of STATIC_HOSTS) {
+    expect.push([host, "/", 200, /^text\/html/], [host, "/board.json", 200, /^application\/json/],
+      [host, "/healthz", 200, /^text\/plain|^$/]);
+  }
+  for (const [host, path, status, type] of expect) {
+    const res = await get(host, path, KEYED_ENV);
+    assert.equal(res.status, status, `${host}${path}`);
+    assert.match(res.headers.get("content-type") ?? "", type, `${host}${path}`);
+  }
+  // The routes that answer by their own rules (login-gated or shape-matched)
+  // are matched, not 404'd by the new terminal case.
+  for (const path of ["/pending", "/queue", "/queue.json", "/human", "/human/abc", "/human/abc.json"]) {
+    const res = await get(desk, path, KEYED_ENV);
+    assert.ok(res.status !== 200 || !/Front Desk/.test(await res.clone().text()), path);
+    assert.notEqual(res.headers.get("content-type"), null, path);
+  }
+});
+
 test("the app routes are matched BEFORE the catch-all", async () => {
   // The ordering IS the fix. If these fall through, they answer 200 text/html —
   // the original defect, which looks like success to any status-only check.

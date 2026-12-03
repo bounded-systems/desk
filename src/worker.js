@@ -1333,12 +1333,16 @@ export default {
     // sharper: a /login/start that fell through would answer 200 with a board on
     // a host that is not the relying party, which is a page inviting a passkey
     // at an origin the credential was never scoped to.
-    if (
-      matchHuman(url.pathname) ||
-      /^\/queue(\.json)?$/.test(url.pathname) ||
-      /^\/login(\/|$)/.test(url.pathname) ||
-      /^\/(manifest\.webmanifest|sw\.js|notify\.js|offline|icon\.svg|icon-(200|460|1024)\.png|apple-touch-icon(-precomposed)?\.png)$/.test(url.pathname)
-    ) {
+    //
+    // THE TERMINAL CASE (#78). The list above grew by one path per incident, and
+    // every path not on it still fell through to the board: /favicon.ico,
+    // /sitemap.xml and /.well-known/security.txt each answered 200 with the
+    // whole page. Inverted: the board answers exactly two paths, "/" and
+    // "/board.json", and anything else that reaches this point is a 404. The
+    // routes above this point (desk's app assets, /pending, /human, /queue) have
+    // already returned, so what lands here on desk is unknown, and on the static
+    // hosts is either unknown or one of those desk-only routes.
+    if (url.pathname !== "/" && url.pathname !== "/board.json") {
       return new Response("not found\n", {
         status: 404,
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
