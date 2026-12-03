@@ -236,7 +236,10 @@ self.addEventListener("push", (event) => {
   event.waitUntil((async () => {
     let d = { title: "Front Desk", body: "The board changed.", url: "/" };
     try {
-      const res = await fetch("/pending", { cache: "no-store" });
+      // /pending is behind desk login (#74). Same-origin credentials are what
+      // carry the session cookie; a device with none gets a refusal, and the
+      // default above.
+      const res = await fetch("/pending", { cache: "no-store", credentials: "same-origin" });
       if (res.ok) {
         const j = await res.json();
         if (j && j.title && j.body) d = { title: j.title, body: j.body, url: j.url || "/" };
@@ -1228,9 +1231,6 @@ export default {
           },
         });
       }
-      // What the service worker fetches on wake (#51). Public and no-store: it
-      // carries only what a notification will display, and the notification is
-      // already going to every subscribed device. NOT the store, NOT the keys.
       // What the service worker shows when the network is gone. Served here
       // rather than inlined in the worker so it is one page with one style,
       // and so this route is testable like any other.
@@ -1245,8 +1245,25 @@ export default {
           },
         });
       }
+      // What the service worker fetches on wake (#51), BEHIND DESK LOGIN (#74).
+      //
+      // It names the newest approval: the operation, what it touches and when its
+      // window opened. Served to anyone, that was a running log of the org's
+      // privileged changes for whoever polled it, so it sits behind the gate the
+      // queue it summarises already has — `mayViewQueue`, the same predicate,
+      // the same statuses, the same cleared dead cookie. The refusal comes
+      // before the store is read, so an anonymous caller costs no KV reads at all.
+      //
+      // The phone still works. The service worker's fetch is same-origin and
+      // sends the session cookie, so a signed-in device is told what is waiting.
+      // A device with no live session gets the refusal, and the push handler
+      // already shows "The board changed." for any answer that is not OK.
       if (url.pathname === "/pending") {
-        return json(await pending(env.SUBSCRIPTIONS), 200, 0);
+        const may = await mayViewQueue(request, env);
+        const extra = may.clear ? { "set-cookie": clearedCookie() } : {};
+        if (!may.ok) return privJson({ kind: "closed", error: may.reason }, may.status, extra);
+        // A cookie decided this body, so it is never handed to a shared cache.
+        return privJson(await pending(env.SUBSCRIPTIONS), 200, extra);
       }
       // A question, or all of them (#69) — ONE selection, two renderings.
       //

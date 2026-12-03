@@ -40,9 +40,9 @@
 // them, and questions.js knows nothing about approvals.
 //
 // It asks for ONE question rather than for the open set, because this endpoint
-// is unauthenticated: what it costs to answer is what an anonymous caller can
-// make us spend, and reading the whole corpus to name one question grew that
-// cost with every question ever asked.
+// answers every push wake: what it costs is paid on every wake (and, before
+// #74 put it behind desk login, by any anonymous caller), and reading the whole
+// corpus to name one question grew that cost with every question ever asked.
 import { oldestOpenQuestion } from "./questions.js";
 
 /** Matches the keeper's ceremony window: an approval nobody can act on is not pending. */

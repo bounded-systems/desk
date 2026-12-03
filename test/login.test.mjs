@@ -101,8 +101,10 @@ const req = (e, path, { method = "GET", body, cookie, host = HOST } = {}) =>
   );
 
 /** Every route a session is supposed to gate. The loop is the point: a route
- * wired to the cookie parser but not to the admission check only shows up here. */
-const GATED_GETS = ["/human.json", "/human", "/queue", "/queue.json"];
+ * wired to the cookie parser but not to the admission check only shows up here.
+ * /pending joined in #74: it names the newest approval, so it is the queue's
+ * front entry and has the queue's gate. */
+const GATED_GETS = ["/human.json", "/human", "/queue", "/queue.json", "/pending"];
 
 // ── A. A PENDING CREDENTIAL AUTHENTICATES NOTHING ───────────────────────────
 //
@@ -885,17 +887,58 @@ test("an empty queue says so, and says it differently from a shut one", async ()
   assert.ok(!/not an empty queue/.test(page), "'none pending' and 'not yours to read' are different sentences");
 });
 
-test("/pending is untouched — still anonymous, still one thing", async () => {
+// /pending used to answer anyone, on the reasoning that the service worker
+// fetches it with no credential. Its fetch is same-origin, though, so a device
+// that has a session sends the cookie with it. Ungated, the route was a rolling
+// log of the org's privileged approvals for whoever polled it (#74).
+test("/PENDING IS BEHIND DESK LOGIN: a caller desk cannot name learns nothing about a ceremony (#74)", async () => {
   const kv = fakeKv();
   const e = env({ SUBSCRIPTIONS: kv });
-  await putApproval(kv, { title: "an approval", body: "b", url: `${KEEPER_ORIGIN}/a/ddd444` });
-  const res = await req(e, "/pending");
-  // The service worker fetches this on every push wake with no credential. The
-  // queue is a NEW route; gating this one would break the notification.
-  assert.equal(res.status, 200);
-  const body = await res.json();
+  const { auth } = await enrol(kv);
+  await putApproval(kv, {
+    title: "Approve broker-deploy",
+    body: "terraform apply on the token broker",
+    url: `${KEEPER_ORIGIN}/a/ddd444`,
+  });
+
+  // LOGGED OUT: refused, before the store is read.
+  const before = { ...kv.counts };
+  const out = await req(e, "/pending");
+  assert.equal(out.status, 401);
+  assert.deepEqual(kv.counts, before, "a shut door read nothing");
+  assert.equal(out.headers.get("cache-control"), "no-store");
+  assert.equal(out.headers.get("vary"), "cookie");
+  const shut = await out.text();
+  for (const leak of ["Approve broker-deploy", "terraform", "ddd444", KEEPER_ORIGIN]) {
+    assert.ok(!shut.includes(leak), `the shut /pending leaked ${leak}`);
+  }
+  // A refusal, not the board default: "you may not read this" and "nothing is
+  // waiting" are different facts, and the service worker shows its own default
+  // for any answer that is not OK.
+  const j = JSON.parse(shut);
+  assert.equal(j.kind, "closed");
+  assert.equal(j.title, undefined);
+  assert.equal(j.url, undefined);
+
+  // SIGNED IN: the one thing, as before.
+  const cookie = cookieOf(await signIn(kv, e, auth));
+  const open = await req(e, "/pending", { cookie });
+  assert.equal(open.status, 200);
+  // A cookie decides this body, so it never goes to a shared cache.
+  assert.equal(open.headers.get("cache-control"), "no-store");
+  assert.equal(open.headers.get("vary"), "cookie");
+  const body = await open.json();
   assert.equal(body.kind, "approval");
-  assert.equal(body.title, "an approval");
+  assert.equal(body.title, "Approve broker-deploy");
+  assert.equal(body.url, `${KEEPER_ORIGIN}/a/ddd444`);
+});
+
+test("the service worker's /pending fetch carries the session cookie", async () => {
+  const sw = await (await req(env(), "/sw.js")).text();
+  // `same-origin` is fetch's default, and it is stated anyway: a fetch that
+  // stopped sending the cookie would turn every approval on a signed-in phone
+  // into "The board changed.", and nothing else would notice.
+  assert.match(sw, /fetch\("\/pending", \{[^}]*credentials: "same-origin"/);
 });
 
 // ── logout actually invalidates, and revocation kills live cookies (desk#65 review) ──

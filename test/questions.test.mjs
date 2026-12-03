@@ -441,8 +441,9 @@ test("AN UNDATED QUESTION DOES NOT TAKE THE SLOT, and does not hold it for ever"
 });
 
 test("naming the oldest open question does not read the whole corpus", async () => {
-  // /pending is unauthenticated and is what the service worker fetches on every
-  // push wake, so its cost is what an anonymous caller can make us spend. With
+  // /pending is what the service worker fetches on every push wake, so its cost
+  // is paid on every wake (and, before #74 put it behind desk login, by any
+  // anonymous caller). With
   // the records kept for QUESTION_TTL_SECONDS and only the ANSWERING WINDOW
   // bounding openness, reading every record to find the open ones grew that
   // cost with every question ever asked — past the subrequest ceiling, /pending
