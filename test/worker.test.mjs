@@ -454,6 +454,40 @@ test("every response carries HSTS: max-age one year, no preload, no includeSubDo
   assert.equal(failing.headers.get("strict-transport-security"), "max-age=31536000", "5xx too");
 });
 
+// ── Link-preview metadata (#80) ──────────────────────────────────────────────
+
+const metaOf = (html, attr, key) => {
+  const m = new RegExp(`<meta ${attr}="${key}" content="([^"]*)">`).exec(html);
+  return m ? m[1] : null;
+};
+
+test("each host's page carries Open Graph and Twitter card tags of its own (#80)", async () => {
+  const titles = new Set();
+  for (const host of ALL_HOSTS) {
+    const res = await get(host, "/", KEYED_ENV);
+    assert.equal(res.status, 200, host);
+    const html = await res.text();
+    const title = metaOf(html, "property", "og:title");
+    assert.ok(title, `${host} og:title`);
+    titles.add(title);
+    assert.equal(title, /<title>([^<]*)<\/title>/.exec(html)[1], `${host} og:title matches <title>`);
+    assert.equal(metaOf(html, "property", "og:description"), metaOf(html, "name", "description"), host);
+    assert.equal(metaOf(html, "property", "og:type"), "website", host);
+    assert.equal(metaOf(html, "property", "og:url"), `https://${host}/`, host);
+    assert.equal(metaOf(html, "property", "og:image"), `https://${host}/icon-1024.png`, host);
+    assert.equal(metaOf(html, "name", "twitter:card"), "summary", host);
+    assert.equal(metaOf(html, "name", "twitter:title"), title, host);
+    assert.equal(metaOf(html, "name", "twitter:description"), metaOf(html, "name", "description"), host);
+  }
+  assert.equal(titles.size, 4, "four hosts unfurl as four distinguishable things");
+});
+
+test("the og:image points at an icon the Worker really serves (#80)", async () => {
+  const res = await get("desk.bounded.tools", "/icon-1024.png", KEYED_ENV);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "image/png");
+});
+
 test("the app routes are matched BEFORE the catch-all", async () => {
   // The ordering IS the fix. If these fall through, they answer 200 text/html —
   // the original defect, which looks like success to any status-only check.
