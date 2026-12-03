@@ -435,6 +435,25 @@ test("known routes keep answering after the 404 (#78)", async () => {
   }
 });
 
+// ── HSTS on every response (#79) ─────────────────────────────────────────────
+
+test("every response carries HSTS: max-age one year, no preload, no includeSubDomains (#79)", async () => {
+  const paths = ["/", "/board.json", "/healthz", "/manifest.webmanifest", "/sw.js", "/notify.js",
+    "/icon.svg", "/icon-200.png", "/offline", "/pending", "/queue", "/human", "/nope"];
+  for (const host of ["desk.bounded.tools", ...STATIC_HOSTS]) {
+    for (const path of paths) {
+      const res = await get(host, path, KEYED_ENV);
+      assert.equal(res.headers.get("strict-transport-security"), "max-age=31536000", `${host}${path} (${res.status})`);
+    }
+  }
+  const post405 = await worker.fetch(new Request("https://desk.bounded.tools/", { method: "PUT" }), KEYED_ENV);
+  assert.equal(post405.status, 405);
+  assert.equal(post405.headers.get("strict-transport-security"), "max-age=31536000");
+  const failing = await get("desk.bounded.tools", "/", { ...ENV, FEED_URL: undefined });
+  assert.ok(failing.status >= 500);
+  assert.equal(failing.headers.get("strict-transport-security"), "max-age=31536000", "5xx too");
+});
+
 test("the app routes are matched BEFORE the catch-all", async () => {
   // The ordering IS the fix. If these fall through, they answer 200 text/html —
   // the original defect, which looks like success to any status-only check.
