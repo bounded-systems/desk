@@ -381,6 +381,21 @@ test("a truncated section names the count and points at its host", () => {
   assert.match(html, /Showing the first 1 of 2/);
 });
 
+// #76: the claims and prs rows are the alphabetically-first by repository (then
+// number), not a ranked sample. The count sentence says so; the issues panel is
+// score-ranked, so it must not claim a repository order it does not have.
+test("a truncated claims or prs section says its rows are by repository (#76)", () => {
+  const html = renderOverview(overview(), AT, 60);
+  for (const key of ["claims", "prs"]) {
+    const sec = new RegExp(`<section class="sec" id="${key}"[\\s\\S]*?</section>`).exec(html);
+    assert.ok(sec, key);
+    assert.match(sec[0], /Showing the first 1 of 2, by repository —/, key);
+  }
+  const issues = /<section class="sec" id="issues"[\s\S]*?<\/section>/.exec(html);
+  assert.match(issues[0], /Showing the first 1 of 2 —/);
+  assert.doesNotMatch(issues[0], /by repository/);
+});
+
 test("a section showing everything says so instead of implying more", () => {
   const html = renderOverview(overview({
     sections: [section("issues", "issues.bounded.tools", { count: 1 })],
