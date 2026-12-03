@@ -515,12 +515,30 @@ test("every refusal names what is wrong, because our own script is the caller", 
   for (const [body, pattern] of [
     ["{not json", /not JSON/],
     [{ keys: { p256dh: "a", auth: "b" } }, /endpoint/],
-    [{ endpoint: "https://p.example/x" }, /keys/],
+    [{ endpoint: SUBSCRIPTION.endpoint }, /keys/],
     [{ ...SUBSCRIPTION, endpoint: "http://attacker.example/x" }, /https/],
+    [{ ...SUBSCRIPTION, endpoint: "https://attacker.example/x" }, /push service/],
   ]) {
     const res = await post("desk.bounded.tools", "/subscribe", body, env());
     assert.equal(res.status, 400);
     assert.match((await res.json()).error, pattern);
+  }
+});
+
+// #75's reproduction, pinned: an anonymous POST of any https endpoint got a 201
+// and a permanent record. Now nothing off the push-service list is stored.
+test("/SUBSCRIBE STORES NOTHING THAT IS NOT A PUSH SERVICE (#75)", async () => {
+  for (const endpoint of [
+    "https://example.invalid/x",
+    "https://fcm.googleapis.com.attacker.example/fcm/send/x",
+    "https://fcm.googleapis.com@attacker.example/fcm/send/x",
+    "https://169.254.169.254/latest/meta-data/",
+  ]) {
+    const env = { ...ENV, VAPID_PUBLIC_KEY: TEST_VAPID_PUBLIC, SUBSCRIPTIONS: kvStub() };
+    const res = await post("desk.bounded.tools", "/subscribe", { endpoint, keys: { p256dh: "x", auth: "y" } }, env);
+    assert.equal(res.status, 400, endpoint);
+    assert.match((await res.json()).error, /push service/, endpoint);
+    assert.equal(env.SUBSCRIPTIONS.counts.put, 0, `${endpoint} was not stored`);
   }
 });
 
@@ -609,7 +627,7 @@ test("the pinned lane triggers a fan-out and gets the census back", async () => 
   stubOidcAndPush();
   const res = await notify(await ISS.mint(), env);
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { total: 2, sent: 2, pruned: 0, retry: 0, failed: 0 });
+  assert.deepEqual(await res.json(), { total: 2, sent: 2, pruned: 0, retry: 0, failed: 0, refused: 0 });
 });
 
 test("a dead device is pruned by a real fan-out, not just in the unit test", async () => {

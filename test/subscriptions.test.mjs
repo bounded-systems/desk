@@ -33,9 +33,45 @@ test("the same device subscribing twice is one record", async () => {
 });
 
 test("a subscription without keys is refused", () => {
-  assert.equal(validateSubscription({ endpoint: "https://p.example/x" }).ok, false);
-  assert.equal(validateSubscription({ endpoint: "https://p.example/x", keys: { p256dh: "a" } }).ok, false);
+  // On a listed push service, so the refusal is about the keys and not the host.
+  assert.match(validateSubscription({ endpoint: SUB.endpoint }).error, /keys/);
+  assert.match(validateSubscription({ endpoint: SUB.endpoint, keys: { p256dh: "a" } }).error, /keys/);
   assert.equal(validateSubscription({ ...SUB }).ok, true);
+});
+
+// #75. https alone admitted any host: an anonymous POST chose where the fan-out
+// would fetch. These are the endpoints a browser really hands out, then the
+// shapes a host check gets wrong: a substring, a prefix, userinfo in front of
+// the host, a listed host on another port, and the addresses SSRF aims at.
+test("ONLY A PUSH SERVICE'S ENDPOINT IS ACCEPTED — https alone admitted any host (#75)", () => {
+  for (const endpoint of [
+    "https://fcm.googleapis.com/fcm/send/device-one",
+    "https://updates.push.services.mozilla.com/wpush/v2/gAAAAABk",
+    "https://wns2-par02p.notify.windows.com/w/?token=BQYAAAB",
+    "https://web.push.apple.com/QGuQyavXutnMH",
+    "https://fcm.googleapis.com:443/fcm/send/device-one",
+  ]) {
+    assert.equal(validateSubscription({ ...SUB, endpoint }).ok, true, endpoint);
+  }
+  for (const endpoint of [
+    "https://example.invalid/x",
+    "https://attacker.example/fcm.googleapis.com/fcm/send/x",
+    "https://fcm.googleapis.com.attacker.example/fcm/send/x",
+    "https://web.push.apple.com.attacker.example/x",
+    "https://fcm.googleapis.com@attacker.example/fcm/send/x",
+    "https://someone@fcm.googleapis.com/fcm/send/x",
+    "https://fcm.googleapis.com:8443/fcm/send/x",
+    "https://googleapis.com/fcm/send/x",
+    "https://push.apple.com/x",
+    "https://localhost/x",
+    "https://127.0.0.1/x",
+    "https://[::1]/x",
+    "https://169.254.169.254/latest/meta-data/",
+  ]) {
+    const r = validateSubscription({ ...SUB, endpoint });
+    assert.equal(r.ok, false, endpoint);
+    assert.match(r.error, /push service/, endpoint);
+  }
 });
 
 test("a non-https endpoint is refused — it would point the sender at any host", () => {

@@ -10,6 +10,46 @@
 const MAX_ENDPOINT = 1024;
 
 /**
+ * The push services browsers hand out endpoints on, and nothing else (#75).
+ *
+ * The https check in `validateSubscription` was written to stop a subscribe
+ * call pointing this Worker's sender at an arbitrary host, and it checked only
+ * the scheme: it refused http://attacker and admitted https://attacker. An
+ * anonymous POST then chose a host the fan-out would fetch, carrying a VAPID JWT
+ * signed for that host's own origin. The real set is small and stable, so it is
+ * listed rather than inferred:
+ *
+ *   fcm.googleapis.com            Chrome and other Chromium browsers
+ *   *.push.services.mozilla.com   Firefox
+ *   *.notify.windows.com          Edge on Windows (WNS)
+ *   *.push.apple.com              Safari, and Home Screen apps on iOS
+ *
+ * A browser that moves to a push service not listed here is refused until the
+ * list names it. That is the safe direction, and the refusal says why.
+ */
+const PUSH_HOSTS = ["fcm.googleapis.com"];
+const PUSH_HOST_SUFFIXES = [".push.services.mozilla.com", ".notify.windows.com", ".push.apple.com"];
+
+/**
+ * Whether `endpoint` is an https URL on a listed push service, on the default
+ * port and with no userinfo. The fan-out asks this too (notify.js), so a record
+ * stored before the list existed is never fetched either.
+ */
+export function isPushServiceEndpoint(endpoint) {
+  let url;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.port !== "" || url.username !== "" || url.password !== "") return false;
+  // `hostname` is already lowercased and punycoded by the URL parser, so this
+  // compares the host the fetch will resolve, not the text the caller sent.
+  const host = url.hostname;
+  return PUSH_HOSTS.includes(host) || PUSH_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
+/**
  * KV key for a subscription. Keyed by a hash of the endpoint rather than the
  * endpoint itself so that re-subscribing the same device OVERWRITES rather than
  * accumulating — a browser hands back the same endpoint, and a store keyed by
@@ -45,6 +85,14 @@ export function validateSubscription(input) {
   // https only. A push service is always https, and accepting anything else
   // would let a subscribe call point this Worker's sender at an arbitrary host.
   if (url.protocol !== "https:") return { ok: false, error: "endpoint must be https" };
+  // And on a push service (#75). The comment above names the right risk; the
+  // scheme alone does not stop it.
+  if (!isPushServiceEndpoint(endpoint)) {
+    return {
+      ok: false,
+      error: "endpoint must be on a known push service (FCM, Mozilla, WNS or Apple), on the default port, with no userinfo",
+    };
+  }
   if (!keys || typeof keys !== "object") return { ok: false, error: "missing keys" };
   if (typeof keys.p256dh !== "string" || typeof keys.auth !== "string") {
     return { ok: false, error: "missing keys.p256dh or keys.auth" };
