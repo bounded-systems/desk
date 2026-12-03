@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { notifyAll } from "../src/notify.js";
 import { putSubscription, listSubscriptions } from "../src/subscriptions.js";
-import { b64url, importVapidKey } from "../src/push.js";
+import { b64url, importVapidKey, unb64url } from "../src/push.js";
 import { fakeKv } from "./fake-kv.mjs";
 
 async function vapid() {
@@ -25,7 +25,26 @@ async function storeWith(kv, ...names) {
 
 test("an empty store reports 0 of 0 rather than success", async () => {
   const census = await notifyAll(fakeKv(), await vapid(), async () => new Response(null, { status: 201 }));
-  assert.deepEqual(census, { total: 0, sent: 0, pruned: 0, retry: 0, failed: 0 });
+  assert.deepEqual(census, { total: 0, sent: 0, pruned: 0, retry: 0, failed: 0, refused: 0 });
+});
+
+test("A STORED RECORD OFF THE PUSH-SERVICE LIST IS NEVER FETCHED, and is not deleted for it (#75)", async () => {
+  const kv = fakeKv();
+  await storeWith(kv, "real");
+  // Written past the validator, the way /subscribe stored any https endpoint
+  // before #75 checked the host. Records like this may already be in the store.
+  await putSubscription(kv, { endpoint: "https://example.invalid/x", keys: { p256dh: "x", auth: "y" } });
+  const hit = [];
+  const census = await notifyAll(kv, await vapid(), async (url, init) => {
+    // `vapid t=<jwt>, k=<key>`: the JWT's payload names the audience it was signed for.
+    const jwt = init.headers.authorization.split("t=")[1].split(",")[0];
+    hit.push({ url, aud: JSON.parse(new TextDecoder().decode(unb64url(jwt.split(".")[1]))).aud });
+    return new Response(null, { status: 201 });
+  });
+  assert.deepEqual(hit, [{ url: "https://fcm.googleapis.com/fcm/send/real", aud: "https://fcm.googleapis.com" }],
+    "only the push service was fetched, with a JWT for its origin");
+  assert.deepEqual(census, { total: 2, sent: 1, pruned: 0, retry: 0, failed: 0, refused: 1 });
+  assert.equal((await listSubscriptions(kv)).length, 2, "skipped, not deleted: the only delete is a push service's 'gone'");
 });
 
 test("every stored device is pushed to once", async () => {

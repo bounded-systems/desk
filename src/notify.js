@@ -6,7 +6,7 @@
 // codebase that can empty the store and it is guarded by `outcome === "gone"`.
 
 import { authorizationsByAudience, audienceFor, sendPush } from "./push.js";
-import { deleteSubscription, listSubscriptions } from "./subscriptions.js";
+import { deleteSubscription, isPushServiceEndpoint, listSubscriptions } from "./subscriptions.js";
 
 /**
  * Notify every subscribed device.
@@ -17,11 +17,18 @@ import { deleteSubscription, listSubscriptions } from "./subscriptions.js";
  * way (`.github-private`#809): an empty denominator is not a clean result.
  */
 export async function notifyAll(kv, vapid, fetchImpl = fetch) {
-  const subs = await listSubscriptions(kv);
-  if (subs.length === 0) return { total: 0, sent: 0, pruned: 0, retry: 0, failed: 0 };
+  const stored = await listSubscriptions(kv);
+  if (stored.length === 0) return { total: 0, sent: 0, pruned: 0, retry: 0, failed: 0, refused: 0 };
 
+  // NOTHING OFF THE PUSH-SERVICE LIST IS FETCHED (#75), including a record that
+  // /subscribe stored before it checked the host. Such a record is skipped and
+  // counted, not deleted: the one delete here stays reserved for a push service
+  // saying "gone", and a real device refused by a list that is too narrow comes
+  // back when the list is widened. The authorizations are minted for listed
+  // audiences only, so no VAPID JWT is signed for a host a caller chose.
+  const subs = stored.filter((s) => isPushServiceEndpoint(s.endpoint));
   const auths = await authorizationsByAudience(subs.map((s) => s.endpoint), vapid);
-  const census = { total: subs.length, sent: 0, pruned: 0, retry: 0, failed: 0 };
+  const census = { total: stored.length, sent: 0, pruned: 0, retry: 0, failed: 0, refused: stored.length - subs.length };
 
   for (const sub of subs) {
     const authorization = auths.get(audienceFor(sub.endpoint));
