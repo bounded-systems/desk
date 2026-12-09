@@ -469,6 +469,54 @@ test("each page links the other hosts and never links itself", () => {
   }
 });
 
+// ── a second heading and a landmark, for a reader who navigates by them ───────
+
+test("each single-host page has exactly one h2, hidden, directly before its rows", () => {
+  for (const [html, name, text] of [
+    [renderIssues(board(), AT, 60), "issues", "Claimable issues"],
+    [renderClaims(claims(), AT, 60), "claims", "Claimed issues"],
+    [renderPrs(prs(), AT, 60), "prs", "Open pull requests"],
+  ]) {
+    assert.equal(html.match(/<h1[\s>]/g)?.length, 1, `${name}: one h1`);
+    assert.equal(html.match(/<h2[\s>]/g)?.length, 1, `${name}: one h2`);
+    assert.match(
+      html,
+      new RegExp(`<h2 class="visually-hidden">${text}</h2>\\s*<ol class="board`),
+      `${name}: the h2 is the element before the list`,
+    );
+    assert.ok(html.indexOf("<h1") < html.indexOf("<h2"), `${name}: h1 comes first`);
+  }
+});
+
+test("the list heading is still there when there are no rows", () => {
+  for (const [html, name] of [
+    [renderIssues(board({ items: [] }), AT, 60), "issues"],
+    [renderClaims(claims({ count: 0, items: [] }), AT, 60), "claims"],
+    [renderPrs(prs({ count: 0, items: [] }), AT, 60), "prs"],
+  ]) {
+    assert.match(
+      html,
+      /<h2 class="visually-hidden">[^<]+<\/h2>\s*<div class="stamp">/,
+      `${name}: the h2 precedes the line that says there is nothing`,
+    );
+  }
+});
+
+test("the cross-links are one labelled navigation landmark on each single-host page", () => {
+  for (const [html, name] of [
+    [renderIssues(board(), AT, 60), "issues"],
+    [renderClaims(claims(), AT, 60), "claims"],
+    [renderPrs(prs(), AT, 60), "prs"],
+  ]) {
+    assert.equal(html.match(/<nav[\s>]/g)?.length, 1, `${name}: one nav`);
+    assert.match(
+      html,
+      /<nav aria-label="Other boards"><p class="muted">Also: .*?<\/p><\/nav>/s,
+      `${name}: the nav wraps the cross-link line and nothing else`,
+    );
+  }
+});
+
 test("an empty section offers no 'all of them' line — there is nothing to offer", () => {
   const html = renderOverview(overview({
     sections: [section("prs", "prs.bounded.tools", { count: 0, items: [] })],
