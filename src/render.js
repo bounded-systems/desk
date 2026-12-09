@@ -176,6 +176,19 @@ const row = ({ marker, markerLabel = "", title, url, repo, number, noun, suffix 
 };
 
 /**
+ * A heading for the rows on a single-host page, for assistive technology only.
+ *
+ * Those three pages were an `<h1>` and then nothing: the lede, the stamp, the
+ * tiles and up to seventy rows followed with no second heading, so heading
+ * navigation — the first thing a screen-reader user tries — had one stop, at the
+ * top. This is the second stop, immediately before the rows or the line that
+ * says there are none. It is visually hidden because the sighted page already
+ * shows where the list begins; the overview needs none, its sections each carry
+ * a visible `<h2>`.
+ */
+const listHeading = (text) => `<h2 class="visually-hidden">${esc(text)}</h2>`;
+
+/**
  * The rows, as a list.
  *
  * `<ol>` rather than `<ul>` on all four pages: the order carries information on
@@ -194,19 +207,6 @@ const row = ({ marker, markerLabel = "", title, url, repo, number, noun, suffix 
  * edge was 90px in the issues and prs sections and 20px in claims — a 70px
  * discontinuity down a page whose whole job is to be scanned in one pass.
  */
-/**
- * A heading for the rows on a single-host page, for assistive technology only.
- *
- * Those three pages were an `<h1>` and then nothing: the lede, the stamp, the
- * tiles and up to seventy rows followed with no second heading, so heading
- * navigation — the first thing a screen-reader user tries — had one stop, at the
- * top. This is the second stop, immediately before the rows or the line that
- * says there are none. It is visually hidden because the sighted page already
- * shows where the list begins; the overview needs none, its sections each carry
- * a visible `<h2>`.
- */
-const listHeading = (text) => `<h2 class="visually-hidden">${esc(text)}</h2>`;
-
 const board = (rows, railed = false) =>
   `<ol class="board${railed ? " board--railed" : ""}" role="list">
         ${rows.join("\n        ")}
@@ -480,7 +480,7 @@ ${body}
  * It is a `<nav>` so there is a landmark to jump to. The `<footer>` it sits in
  * is inside `<main>`, where a footer is NOT a contentinfo landmark, so without
  * this the only way to the other three hosts was to read past every row. `<nav>`
- * has no default box of its own, so nothing moves on screen.
+ * is a plain block with no margin, padding or border, so nothing moves on screen.
  */
 function elsewhere(self) {
   const links = [
@@ -600,7 +600,7 @@ export function renderClaims(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
         ${tile(d.count, "claimed")}
         ${tile((d.withheld || {}).finished ?? 0, "finished, still labelled")}
       </div>
-      ${listHeading("Claimed issues")}
+      ${listHeading("Claimed work")}
       ${list}
       <footer>${held}<p class="muted">This page says <em>that</em> a row is claimed, never <em>by whom</em>: the public feed
         does not carry assignees, on purpose — it publishes the board's ranking, not a roster of who is

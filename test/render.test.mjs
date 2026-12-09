@@ -474,7 +474,7 @@ test("each page links the other hosts and never links itself", () => {
 test("each single-host page has exactly one h2, hidden, directly before its rows", () => {
   for (const [html, name, text] of [
     [renderIssues(board(), AT, 60), "issues", "Claimable issues"],
-    [renderClaims(claims(), AT, 60), "claims", "Claimed issues"],
+    [renderClaims(claims(), AT, 60), "claims", "Claimed work"],
     [renderPrs(prs(), AT, 60), "prs", "Open pull requests"],
   ]) {
     assert.equal(html.match(/<h1[\s>]/g)?.length, 1, `${name}: one h1`);
@@ -489,14 +489,14 @@ test("each single-host page has exactly one h2, hidden, directly before its rows
 });
 
 test("the list heading is still there when there are no rows", () => {
-  for (const [html, name] of [
-    [renderIssues(board({ items: [] }), AT, 60), "issues"],
-    [renderClaims(claims({ count: 0, items: [] }), AT, 60), "claims"],
-    [renderPrs(prs({ count: 0, items: [] }), AT, 60), "prs"],
+  for (const [html, name, text] of [
+    [renderIssues(board({ items: [] }), AT, 60), "issues", "Claimable issues"],
+    [renderClaims(claims({ count: 0, items: [] }), AT, 60), "claims", "Claimed work"],
+    [renderPrs(prs({ count: 0, items: [] }), AT, 60), "prs", "Open pull requests"],
   ]) {
     assert.match(
       html,
-      /<h2 class="visually-hidden">[^<]+<\/h2>\s*<div class="stamp">/,
+      new RegExp(`<h2 class="visually-hidden">${text}</h2>\\s*<div class="stamp">`),
       `${name}: the h2 precedes the line that says there is nothing`,
     );
   }
