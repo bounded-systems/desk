@@ -439,7 +439,7 @@ test("an overview that could date nothing says that, rather than showing no stam
 
 // Repo health is daily, so it is dated in its own section against a daily
 // cadence, and the page stamp says it is not the one being dated.
-test("repo health states its own age, and is old only past two daily slots", () => {
+test("repo health states its own age, and is old only past two missed daily runs", () => {
   const at = (iso) => renderOverview(overview({
     sections: [section("issues", "issues.bounded.tools"), ciSection({ generated_at: "2026-08-24T16:00:00Z" })],
   }), Date.parse(iso), 60);
@@ -449,14 +449,20 @@ test("repo health states its own age, and is old only past two daily slots", () 
   assert.match(normal, /data-ci-freshness="fresh">Measured at <span class="mono">2026-08-24T16:00:00Z<\/span>, 23 hours ago\./);
   assert.doesNotMatch(normal, /data-ci-freshness="stale"/);
   assert.match(normal, /Repo health is measured daily and states its own age/);
-  // The page stamp dates the board feed (3h), not the snapshot (23h).
+  // The page stamp renders the page's own age (3h here, fixed by the fixture);
+  // that the snapshot is kept out of it is select.test.mjs's assertion.
   assert.equal(banner(normal), "stamp--behind");
   assert.match(normal, /<strong>3 hours ago<\/strong>/);
 
-  // Past 48 hours the daily measurement has stopped, and the section says so.
-  const old = at("2026-08-26T17:00:00Z");
+  // One missed run and a late next one (50h) is still a live lane: no alarm.
+  const late = at("2026-08-26T18:00:00Z");
+  assert.match(late, /data-ci-freshness="fresh">Measured at [^,]+, 2 days ago\./);
+  assert.doesNotMatch(late, /data-ci-freshness="stale"/);
+
+  // Past 72 hours two runs in a row are missing, and the section says so.
+  const old = at("2026-08-27T17:00:00Z");
   assert.match(old, /data-ci-freshness="stale"/);
-  assert.match(old, /more than 48 hours/);
+  assert.match(old, /more than 72 hours/);
 });
 
 test("a repo-health section with no readable stamp prints no age", () => {

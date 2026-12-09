@@ -734,10 +734,12 @@ function ciSummary(s) {
 /**
  * Repo health's own age line. The snapshot is daily, so it is dated here and
  * judged against a daily cadence, not folded into the page stamp, which is
- * judged against the hourly lane (see selectOverview). Two missed daily slots is
- * the point at which "late" has become "stopped".
+ * judged against the hourly lane (see selectOverview). The daily cron is
+ * dropped and delayed like every other schedule here, so one missed run plus a
+ * late next one already passes 48 hours while the lane is alive. 72 hours is two
+ * missed runs in a row: the point at which "late" has become "stopped".
  */
-const CI_STALE_AFTER_HOURS = 48;
+const CI_STALE_AFTER_HOURS = 72;
 function ciStamp(s, now) {
   if (!s.generated_at || Number.isNaN(Date.parse(s.generated_at))) return "";
   const when = esc(s.generated_at);
@@ -882,7 +884,7 @@ export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60, origin 
         now,
         edgeTtlSeconds,
         "Oldest feed",
-        ` This is the <strong>oldest</strong> of the three board feeds below — the only age true of all of them. Repo health is measured daily and states its own age.`,
+        ` This is the <strong>oldest</strong> of the issues, claims and PRs sections below — the only age true of all of them. Repo health is measured daily and states its own age.`,
       )
     : `<div class="stamp stamp--stale"><strong>No board feed could be dated.</strong> The issues, claims
         and PRs below carry no stamp, which means their feeds did not answer — not that there is nothing to show.</div>`;
