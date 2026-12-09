@@ -143,11 +143,13 @@ const vh = (s) => `<span class="visually-hidden">${esc(s)}</span>`;
  * The `·` is decoration and is hidden from assistive tech; the noun differs per
  * page ("issue", "pull request") and is passed in rather than guessed.
  *
- * EVERY HIDDEN `·` IS REPLACED BY A LITERAL ", " IN THE NAME (#114). Hiding the
- * separator took the only boundary with it: the name read "prxissue 434", and
- * on the PR page "pull request 28unknown", unless the screen reader happened to
- * insert a space of its own — the same hoped-for boundary the `— ` exists to
- * avoid. The name is now "Title — prx, issue 434, unknown".
+ * EVERY HIDDEN `·` IS REPLACED BY A LITERAL COMMA IN THE NAME (#114). Hiding
+ * the separator took the only boundary with it: between two runs of plain inline
+ * text the name read "pull request 28unknown", and "prxissue 434" wherever the
+ * engine did not insert a space of its own — the same hoped-for boundary the
+ * `— ` exists to avoid. The comma is the part that is guaranteed: the spaces
+ * around it may be trimmed or supplied by the engine, so the name is
+ * "Title — prx, issue 434, unknown" give or take a space beside each comma.
  *
  * `marker` is null on the claims page (#10) and the slot is then omitted
  * entirely rather than rendered empty. The slot means "the board's numeric
