@@ -143,6 +143,12 @@ const vh = (s) => `<span class="visually-hidden">${esc(s)}</span>`;
  * The `·` is decoration and is hidden from assistive tech; the noun differs per
  * page ("issue", "pull request") and is passed in rather than guessed.
  *
+ * EVERY HIDDEN `·` IS REPLACED BY A LITERAL ", " IN THE NAME (#114). Hiding the
+ * separator took the only boundary with it: the name read "prxissue 434", and
+ * on the PR page "pull request 28unknown", unless the screen reader happened to
+ * insert a space of its own — the same hoped-for boundary the `— ` exists to
+ * avoid. The name is now "Title — prx, issue 434, unknown".
+ *
  * `marker` is null on the claims page (#10) and the slot is then omitted
  * entirely rather than rendered empty. The slot means "the board's numeric
  * rank" on issues.bounded.tools, so filling it with anything else — as the
@@ -169,8 +175,8 @@ const row = ({ marker, markerLabel = "", title, url, repo, number, noun, suffix 
           <span class="row__where">${vh(" — ")}${esc(shortRepo(repo))}${
             number == null
               ? ""
-              : `<span aria-hidden="true"> · </span>${vh(noun + " ")}${esc(number)}`
-          }${suffix ? `<span aria-hidden="true"> · </span>${esc(suffix)}` : ""}</span>
+              : `<span aria-hidden="true"> · </span>${vh(", " + noun + " ")}${esc(number)}`
+          }${suffix ? `<span aria-hidden="true"> · </span>${vh(", ")}${esc(suffix)}` : ""}</span>
         </a>
       </li>`;
 };
