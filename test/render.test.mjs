@@ -433,8 +433,35 @@ test("an empty-but-readable section says the right empty sentence", () => {
 
 test("an overview that could date nothing says that, rather than showing no stamp", () => {
   const html = renderOverview(overview({ ok: false, generated_at: null, sections: [] }), AT, 60);
-  assert.match(html, /No section could be dated/);
+  assert.match(html, /No board feed could be dated/);
   assert.match(html, /not that there is nothing to show/);
+});
+
+// Repo health is daily, so it is dated in its own section against a daily
+// cadence, and the page stamp says it is not the one being dated.
+test("repo health states its own age, and is old only past two daily slots", () => {
+  const at = (iso) => renderOverview(overview({
+    sections: [section("issues", "issues.bounded.tools"), ciSection({ generated_at: "2026-08-24T16:00:00Z" })],
+  }), Date.parse(iso), 60);
+
+  // 23 hours old: normal for a daily snapshot, so a plain line and no alarm.
+  const normal = at("2026-08-25T15:00:00Z");
+  assert.match(normal, /data-ci-freshness="fresh">Measured at <span class="mono">2026-08-24T16:00:00Z<\/span>, 23 hours ago\./);
+  assert.doesNotMatch(normal, /data-ci-freshness="stale"/);
+  assert.match(normal, /Repo health is measured daily and states its own age/);
+  // The page stamp dates the board feed (3h), not the snapshot (23h).
+  assert.equal(banner(normal), "stamp--behind");
+  assert.match(normal, /<strong>3 hours ago<\/strong>/);
+
+  // Past 48 hours the daily measurement has stopped, and the section says so.
+  const old = at("2026-08-26T17:00:00Z");
+  assert.match(old, /data-ci-freshness="stale"/);
+  assert.match(old, /more than 48 hours/);
+});
+
+test("a repo-health section with no readable stamp prints no age", () => {
+  const html = renderOverview(overview({ sections: [ciSection({ generated_at: undefined })] }), AT, 60);
+  assert.doesNotMatch(html, /data-ci-freshness/);
 });
 
 test("the overview escapes feed-supplied text", () => {
