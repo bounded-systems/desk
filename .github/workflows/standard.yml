@@ -20,4 +20,9 @@ jobs:
       security: true
       test: true
       runtime: node
-      test-command: "node --test test/*.test.mjs"
+      # INSTALLS FIRST. The reusable test lane sets up node and runs this command;
+      # it installs nothing, so the five tests that compare committed tokens and
+      # icons with @bounded-systems/brand skipped on every PR. --ignore-scripts
+      # because nothing here needs a postinstall. BRAND_REQUIRED turns a missing
+      # package into a failure, so a broken install cannot go back to skipping.
+      test-command: "npm ci --ignore-scripts && BRAND_REQUIRED=1 node --test test/*.test.mjs"

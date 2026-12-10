@@ -7,14 +7,16 @@
 // bytes to it so a bump that changes the mark cannot land silently.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { withoutBrand } from "./brand.mjs";
 import { readFile } from "node:fs/promises";
 import { AVATAR_SVG, AVATAR_460, AVATAR_1024, ICON_PNGS, iconBytes } from "../src/icons.js";
 import { ASSETS, MANIFEST, sha256, vendored } from "../scripts/make-icons.mjs";
 
 test("the committed bytes match their recorded hashes — no install needed", async () => {
   // This is the half that runs EVERYWHERE. The package comparison below can only
-  // run where the devDependency is installed, and CI does not install, so on its
-  // own it would be a check that silently skips (`.github`#789's failure).
+  // run where the devDependency is installed. The PR test command installs and
+  // sets BRAND_REQUIRED, so there it runs or fails; the deploy tripwire does
+  // not install, so there this half is the only one.
   const record = JSON.parse(await readFile(MANIFEST, "utf8"));
   assert.equal(record.package, "@bounded-systems/brand");
   assert.match(record.version, /^\d+\.\d+\.\d+/);
@@ -33,7 +35,7 @@ test("what is committed is byte-identical to @bounded-systems/brand", async (t) 
     // nothing to compare against and skipping is honest. CI installs, so CI
     // checks. Skipping silently is the failure this comment exists to prevent
     // being mistaken for a pass.
-    return t.skip("@bounded-systems/brand is not installed");
+    return withoutBrand(t);
   }
   for (const [, to] of ASSETS) {
     const committed = await readFile(to);

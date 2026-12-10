@@ -9,6 +9,7 @@
 // extra the installed environment can afford.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { withoutBrand } from "./brand.mjs";
 import { readFile } from "node:fs/promises";
 import * as tokens from "../src/tokens.js";
 import { LIGHT, DARK, UNPINNED, vars } from "../src/palette.js";
@@ -94,7 +95,7 @@ test("what is committed still matches @bounded-systems/brand", async (t) => {
   } catch {
     // devDependency-only; in an install-less environment there is nothing to
     // compare against and skipping is honest. The test above ran regardless.
-    return t.skip("@bounded-systems/brand is not installed");
+    return withoutBrand(t);
   }
   for (const [name, { path, value }] of Object.entries(pins)) {
     assert.equal(tokens[name], value, `${name} (${path}) has drifted — run \`npm run tokens\``);
@@ -114,7 +115,7 @@ test("the stated gaps really are gaps", async (t) => {
     json = JSON.parse(await readFile(pkgRoot() + "tokens/tokens.json", "utf8"));
     css = await readFile(pkgRoot() + "tokens/tokens.css", "utf8");
   } catch {
-    return t.skip("@bounded-systems/brand is not installed");
+    return withoutBrand(t);
   }
   const brand = new Set();
   for (const tier of ["primitive", "color", "grade"]) {
@@ -240,7 +241,7 @@ test("the committed dimensions still match @bounded-systems/brand", async (t) =>
   try {
     dims = await resolveDimensions();
   } catch {
-    return t.skip("@bounded-systems/brand is not installed");
+    return withoutBrand(t);
   }
   for (const [name, { path, value }] of Object.entries(dims)) {
     assert.equal(tokens[name], value, `${name} (${path}) has drifted — run \`npm run tokens\``);
@@ -258,7 +259,7 @@ test("the stated dimension gaps really are gaps", async (t) => {
     const { pkgRoot } = await import("../scripts/make-tokens.mjs");
     json = JSON.parse(await readFile(pkgRoot() + "tokens/tokens.json", "utf8"));
   } catch {
-    return t.skip("@bounded-systems/brand is not installed");
+    return withoutBrand(t);
   }
   const brand = new Set();
   for (const tier of ["primitive", "size", "radius", "space", "control"]) {
