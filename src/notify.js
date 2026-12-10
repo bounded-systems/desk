@@ -53,7 +53,17 @@ export async function notifyAll(kv, vapid, fetchImpl = fetch) {
       // service that accepted the push still tracks the device; when it stops,
       // it says 404 or 410 and the record is pruned above. What the TTL still
       // ages out is a record that is neither accepted nor gone.
-      await putSubscription(kv, { endpoint: sub.endpoint, keys: sub.keys });
+      //
+      // A FAILED RENEWAL IS NOT A FAILED FAN-OUT. KV throws on a write it will
+      // not take, e.g. two fan-outs renewing one key within its per-key write
+      // limit. The push was delivered either way, and the next delivery or page
+      // load renews it, so the error is dropped rather than leaving every later
+      // device in this loop unpushed.
+      try {
+        await putSubscription(kv, { endpoint: sub.endpoint, keys: sub.keys });
+      } catch {
+        /* renewal only; see above */
+      }
       census.sent++;
     }
     else if (outcome === "retry") census.retry++;

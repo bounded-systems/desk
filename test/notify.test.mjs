@@ -123,3 +123,13 @@ test("A DELIVERED PUSH RENEWS THE RECORD'S TTL; a retry, a failure or a refusal 
   const ok = (await listSubscriptions(kv)).find((s) => s.endpoint.endsWith("/ok"));
   assert.deepEqual(ok.keys, { p256dh: "p", auth: "a" }, "the keys survive the rewrite");
 });
+
+test("A RENEWAL WRITE THAT THROWS DOES NOT STOP THE FAN-OUT — later devices are still pushed (#75)", async () => {
+  const kv = fakeKv();
+  await storeWith(kv, "a", "b", "c");
+  const spy = { ...kv, put: async () => { throw new Error("KV PUT failed: 429 Too Many Requests"); } };
+  const hit = [];
+  const census = await notifyAll(spy, await vapid(), async (url) => { hit.push(url); return new Response(null, { status: 201 }); });
+  assert.equal(hit.length, 3, "every device was pushed");
+  assert.equal(census.sent, 3);
+});
