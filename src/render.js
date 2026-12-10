@@ -23,6 +23,9 @@ import { LIGHT, DARK, vars } from "./palette.js";
 import { scaleVars } from "./scale.js";
 import { compress } from "./title.js";
 
+/** The monospace stack every code-ish run on the page uses: one place to change it. */
+export const MONO = "ui-monospace,SFMono-Regular,Menlo,monospace";
+
 // TWO BANDS, BECAUSE ONE THRESHOLD CANNOT SAY BOTH THINGS.
 //
 // The single 24h threshold was set against the lane's DECLARED cadence — "the
@@ -310,7 +313,7 @@ const STYLE = `
       text-decoration-skip-ink:auto; }
     h2 a:hover { text-decoration-color:var(--accent); }
     .lede { color:var(--muted); margin:0 0 var(--space-7); }
-    .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:var(--mono-optical); }
+    .mono { font-family:${MONO}; font-size:var(--mono-optical); }
     .muted { color:var(--muted); font-size:var(--text-meta); }
     .stamp { border:1px solid var(--line); background:var(--card); border-radius:var(--radius-sm);
       padding:var(--space-3) var(--space-4); margin-bottom:var(--space-6);
@@ -348,7 +351,7 @@ const STYLE = `
     .board--railed .row { grid-template-columns:[score] var(--rail-width) [link] minmax(0,1fr);
       column-gap:var(--space-3); }
     .row__score { grid-column:score; grid-row:1; margin:0; padding-top:var(--space-3);
-      font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+      font-family:${MONO};
       font-size:var(--text-small); color:var(--accent);
       text-align:right; font-variant-numeric:tabular-nums; }
     .row__link { grid-column:link; grid-row:1; display:block;
@@ -367,7 +370,7 @@ const STYLE = `
     .row__link:hover .row__title { text-decoration-color:var(--accent); }
     .row__where { display:block; margin:var(--space-1) 0 0; color:var(--muted);
       font-size:var(--text-small);
-      font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+      font-family:${MONO}; }
 
     /* A question's text is CALLER-SUPPLIED and routinely carries an unbreakable
        token — a SHA, a run URL, an id. Left to wrap normally that sets the
@@ -395,13 +398,13 @@ const STYLE = `
     .row--routine .row__title { font-size:var(--text-meta); line-height:1.35;
       text-decoration:none; color:var(--muted); }
     .row--routine .row__subject { color:var(--fg); }
-    .row--routine .row__delta { font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+    .row--routine .row__delta { font-family:${MONO};
       font-size:var(--text-label); color:var(--muted); white-space:nowrap; }
 
     .sec { margin:0 0 var(--space-8); }
     .sec__head { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-4);
       padding-bottom:var(--space-2); border-bottom:2px solid var(--line); }
-    .sec__n { margin:0; font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+    .sec__n { margin:0; font-family:${MONO};
       font-size:var(--text-small); color:var(--muted); flex:none; }
     .sec__more { margin:var(--space-2) 0 0; }
     footer { margin-top:var(--space-10); padding-top:var(--space-5); border-top:1px solid var(--line); }
