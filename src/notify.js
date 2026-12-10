@@ -6,7 +6,7 @@
 // codebase that can empty the store and it is guarded by `outcome === "gone"`.
 
 import { authorizationsByAudience, audienceFor, sendPush } from "./push.js";
-import { deleteSubscription, isPushServiceEndpoint, listSubscriptions } from "./subscriptions.js";
+import { deleteSubscription, isPushServiceEndpoint, listSubscriptions, putSubscription } from "./subscriptions.js";
 
 /**
  * Notify every subscribed device.
@@ -45,7 +45,17 @@ export async function notifyAll(kv, vapid, fetchImpl = fetch) {
     if (outcome === "gone") {
       await deleteSubscription(kv, sub.key);
       census.pruned++;
-    } else if (outcome === "ok") census.sent++;
+    } else if (outcome === "ok") {
+      // A DELIVERED PUSH RENEWS THE RECORD'S TTL (#75). The page renews it on
+      // every load, but an approval notification opens the keeper, a different
+      // origin, so a person who only ever acts on approvals never loads this
+      // page and would age out while using notifications every day. A push
+      // service that accepted the push still tracks the device; when it stops,
+      // it says 404 or 410 and the record is pruned above. What the TTL still
+      // ages out is a record that is neither accepted nor gone.
+      await putSubscription(kv, { endpoint: sub.endpoint, keys: sub.keys });
+      census.sent++;
+    }
     else if (outcome === "retry") census.retry++;
     else census.failed++;
   }
