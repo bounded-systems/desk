@@ -75,15 +75,32 @@ test("a caller's unbreakable paste does not widen the layout viewport", async (t
 test("the state a person reads is the state the page reports", async (t) => {
   if (skip) return t.skip(skip);
   // The parity test in node asserts the string; this asserts a reader can
-  // actually SEE it — the element is rendered, non-empty and in the flow.
-  const seen = await onPhone(390, (p) =>
-    p.evaluate(() => {
-      const el = document.querySelector(".q__state");
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      return { status: el.dataset.status, w: r.width, h: r.height, text: el.textContent.trim().length };
-    }));
-  assert.equal(seen.status, "open");
-  assert.ok(seen.w > 200 && seen.h > 20, `the state block measured ${seen.w}x${seen.h}`);
-  assert.ok(seen.text > 30, "the state block is a sentence, not a class name");
+  // actually SEE it — and that what they see is the sentence for the state the
+  // record is in, for every state. Measuring only the box would pass a card that
+  // said "Waiting for a person." over an answered question.
+  const NOW = Date.parse("2026-09-02T09:00:00Z");
+  const past = { deadline: "2026-09-01T10:00:00Z" };
+  const cases = [
+    ["open", {}, "Waiting for a person."],
+    ["answered", { answer: { value: "stop", at: "2026-09-01T10:00:00Z" } }, "A person answered."],
+    ["default-fired", past, "Nobody answered. The declared default fired."],
+    ["blocked", { ...past, no_answer_policy: "block", no_answer_value: null }, "Nobody answered, and the asker declared block."],
+    ["escalated", { ...past, no_answer_policy: "escalate", no_answer_value: null }, "Nobody answered, and the asker declared escalate."],
+  ];
+  for (const [status, patch, head] of cases) {
+    const view = viewOf({ ...RECORD, ...patch }, NOW);
+    assert.equal(view.status, status, "the fixture is in the state it claims");
+    const seen = await onPhone(390, (p) =>
+      p.evaluate(() => {
+        const el = document.querySelector(".q__state");
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { status: el.dataset.status, w: r.width, h: r.height, text: el.innerText.trim() };
+      }), renderHuman(view));
+    assert.ok(seen, `${status}: no state block is rendered`);
+    assert.equal(seen.status, status);
+    assert.ok(seen.w > 200 && seen.h > 20, `${status}: the state block measured ${seen.w}x${seen.h}`);
+    assert.ok(seen.text.startsWith(head), `${status}: the reader sees "${seen.text.slice(0, 60)}"`);
+    assert.ok(seen.text.length > head.length + 10, `${status}: the state block is a sentence, not a class name`);
+  }
 });
