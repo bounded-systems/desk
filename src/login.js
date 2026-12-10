@@ -44,6 +44,7 @@
 // no desk credential goes live — but it does mean this path is unexercised
 // against a real keeper, and no desk credential can be activated today.
 import { b64url, verifyAssertion, verifyRegistration } from "./webauthn.js";
+import { listKeys } from "./kv.js";
 
 /** The relying party. Literal, for the reason in the header. */
 export const RP_ID = "desk.bounded.tools";
@@ -193,31 +194,26 @@ export async function getCredential(kv, credentialId) {
 export async function liveCredentials(kv) {
   if (!kv) return [];
   const out = [];
-  let cursor;
-  do {
-    const page = await kv.list({ prefix: CRED_PREFIX, cursor });
-    for (const { name, metadata } of page.keys) {
-      // SKIP WITHOUT READING what the index already says is not live. Registration
-      // is open and unrated (see PENDING_TTL_SECONDS), so an ANONYMOUS caller
-      // decides how many keys sit under this prefix; a get per key made every
-      // /login/start cost one KV subrequest per credential ever registered, and a
-      // few thousand pending records take the login door past the Worker's
-      // subrequest cap — locking the keyholder out of the one route that can
-      // revoke them (desk#65 review). Reads are now bounded by the number of
-      // ACTIVATED credentials, which only a keeper grant can grow.
-      //
-      // A key with NO metadata is still read: this filter may only save work, not
-      // decide liveness, and nothing outside `putCredential` writes these keys.
-      // The list itself still scales with the store, at one subrequest per 1000
-      // keys rather than per key; that is a bound, not a fix for spam.
-      if (metadata && metadata.status !== "live") continue;
-      const rec = await getCredential(kv, name.slice(CRED_PREFIX.length));
-      // POSITIVE test — see the header. A record with a missing, misspelled or
-      // half-written status is not live.
-      if (rec && rec.status === "live") out.push(rec);
-    }
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor);
+  for await (const { name, metadata } of listKeys(kv, CRED_PREFIX)) {
+    // SKIP WITHOUT READING what the index already says is not live. Registration
+    // is open and unrated (see PENDING_TTL_SECONDS), so an ANONYMOUS caller
+    // decides how many keys sit under this prefix; a get per key made every
+    // /login/start cost one KV subrequest per credential ever registered, and a
+    // few thousand pending records take the login door past the Worker's
+    // subrequest cap — locking the keyholder out of the one route that can
+    // revoke them (desk#65 review). Reads are now bounded by the number of
+    // ACTIVATED credentials, which only a keeper grant can grow.
+    //
+    // A key with NO metadata is still read: this filter may only save work, not
+    // decide liveness, and nothing outside `putCredential` writes these keys.
+    // The list itself still scales with the store, at one subrequest per 1000
+    // keys rather than per key; that is a bound, not a fix for spam.
+    if (metadata && metadata.status !== "live") continue;
+    const rec = await getCredential(kv, name.slice(CRED_PREFIX.length));
+    // POSITIVE test — see the header. A record with a missing, misspelled or
+    // half-written status is not live.
+    if (rec && rec.status === "live") out.push(rec);
+  }
   return out;
 }
 

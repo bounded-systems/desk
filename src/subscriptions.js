@@ -6,6 +6,8 @@
 // nothing — someone holding it can only push to endpoints they already have.
 // So this file, not push.js, is where the care goes.
 
+import { listKeys } from "./kv.js";
+
 /** Longest endpoint we will store. Real ones are ~200 chars; this is slack, not a target. */
 const MAX_ENDPOINT = 1024;
 
@@ -137,22 +139,17 @@ export async function putSubscription(kv, subscription, now = Date.now) {
 /** Every stored subscription. Paginates, because KV list() is capped per call. */
 export async function listSubscriptions(kv) {
   const out = [];
-  let cursor;
-  do {
-    const page = await kv.list({ prefix: "sub:", cursor });
-    for (const { name } of page.keys) {
-      const raw = await kv.get(name);
-      if (!raw) continue;
-      try {
-        out.push({ key: name, ...JSON.parse(raw) });
-      } catch {
-        // A record we cannot parse is a record we can never push to or prune by
-        // endpoint, so it is dropped here rather than left to fail every send.
-        await kv.delete(name);
-      }
+  for await (const { name } of listKeys(kv, "sub:")) {
+    const raw = await kv.get(name);
+    if (!raw) continue;
+    try {
+      out.push({ key: name, ...JSON.parse(raw) });
+    } catch {
+      // A record we cannot parse is a record we can never push to or prune by
+      // endpoint, so it is dropped here rather than left to fail every send.
+      await kv.delete(name);
     }
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor);
+  }
   return out;
 }
 
@@ -168,25 +165,20 @@ export async function listSubscriptions(kv) {
  */
 export async function stampUntimed(kv) {
   let stamped = 0;
-  let cursor;
-  do {
-    const page = await kv.list({ prefix: "sub:", cursor });
-    for (const { name, expiration } of page.keys) {
-      if (expiration) continue;
-      // Per key: a write KV refuses (e.g. a concurrent /subscribe or fan-out
-      // inside its one-write-a-second limit) skips this key until the next
-      // fan-out, and does not hold up every key after it.
-      try {
-        const raw = await kv.get(name);
-        if (!raw) continue;
-        await kv.put(name, raw, { expirationTtl: SUBSCRIPTION_TTL_SECONDS });
-        stamped++;
-      } catch {
-        /* retried on the next fan-out */
-      }
+  for await (const { name, expiration } of listKeys(kv, "sub:")) {
+    if (expiration) continue;
+    // Per key: a write KV refuses (e.g. a concurrent /subscribe or fan-out
+    // inside its one-write-a-second limit) skips this key until the next
+    // fan-out, and does not hold up every key after it.
+    try {
+      const raw = await kv.get(name);
+      if (!raw) continue;
+      await kv.put(name, raw, { expirationTtl: SUBSCRIPTION_TTL_SECONDS });
+      stamped++;
+    } catch {
+      /* retried on the next fan-out */
     }
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor);
+  }
   return stamped;
 }
 

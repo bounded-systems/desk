@@ -26,6 +26,7 @@
 
 import { b64url } from "./push.js";
 import { currentCredential } from "./login.js";
+import { listKeys } from "./kv.js";
 
 /** The rung an answer reaches, and the highest it ever can (desk#65). */
 export const ANSWER_RUNG = "human-reviewed";
@@ -274,15 +275,10 @@ export async function getQuestion(kv, id) {
 export async function listQuestions(kv) {
   if (!kv) return [];
   const out = [];
-  let cursor;
-  do {
-    const page = await kv.list({ prefix: PREFIX, cursor });
-    for (const { name } of page.keys) {
-      const q = parse(await kv.get(name));
-      if (q) out.push(q);
-    }
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor);
+  for await (const { name } of listKeys(kv, PREFIX)) {
+    const q = parse(await kv.get(name));
+    if (q) out.push(q);
+  }
 
   return out.sort((x, y) => {
     const a = Date.parse(x.asked_at ?? "");
@@ -374,19 +370,14 @@ export async function questionViews(kv, now = Date.now()) {
  */
 export async function oldestOpenQuestion(kv, now = Date.now()) {
   if (!kv) return null;
-  let cursor;
-  do {
-    const page = await kv.list({ prefix: OPEN_PREFIX, cursor });
-    for (const { name } of page.keys) {
-      // The id is the tail: `asked_at` holds colons, ids hold none.
-      const id = name.slice(name.lastIndexOf(":") + 1);
-      const rec = await getQuestion(kv, id);
-      if (!rec || Number.isNaN(Date.parse(rec.asked_at ?? ""))) continue;
-      const v = viewOf(rec, now);
-      if (v.status === "open") return v;
-    }
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor);
+  for await (const { name } of listKeys(kv, OPEN_PREFIX)) {
+    // The id is the tail: `asked_at` holds colons, ids hold none.
+    const id = name.slice(name.lastIndexOf(":") + 1);
+    const rec = await getQuestion(kv, id);
+    if (!rec || Number.isNaN(Date.parse(rec.asked_at ?? ""))) continue;
+    const v = viewOf(rec, now);
+    if (v.status === "open") return v;
+  }
   return null;
 }
 
