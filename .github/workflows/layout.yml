@@ -1,0 +1,48 @@
+name: layout
+
+# THE LAYOUT SUITE, RUN WHERE A MERGE CAN SEE IT (#61).
+#
+# `standard / test` runs `node --test test/*.test.mjs`. The browser suite in
+# test/layout/ (innerWidth at a phone size, touch targets, forced-colors bands,
+# list structure) ran in no workflow, so everything it pins was protected by
+# nothing at merge time. This job installs a real Chromium and runs it.
+#
+# LAYOUT_REQUIRE_BROWSER=1 turns the suite's honest local skip into a failure
+# here: the browser is installed one step earlier, so a missing one means that
+# step broke, and a skip would report green over a gate that measured nothing.
+#
+# Not a required check. Whether it becomes one is a ruleset change, made after
+# it has run green on main.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: install (lockfile, no install scripts)
+        run: npm ci --ignore-scripts
+      - name: install Chromium for the pinned playwright
+        run: npx --no-install playwright install --with-deps chromium
+      - name: layout suite
+        env:
+          LAYOUT_REQUIRE_BROWSER: "1"
+        run: npm run test:layout
