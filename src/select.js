@@ -412,8 +412,17 @@ export function selectOverview({ issues, claims, prs, ci }, head = OVERVIEW_HEAD
   // by side, and the only freshness claim true of all of them is the age of the
   // stalest one — quoting the newest would let a live PR feed vouch for a board
   // projection that stopped yesterday.
+  //
+  // OF THE BOARD FEEDS ONLY. Repo health is a DAILY snapshot (one per 24.48h,
+  // measured), and the page stamp is judged against the hourly lane: past 2h it
+  // says "behind", past 24h it says the hourly lane stopped. With the daily
+  // snapshot in this minimum it was the oldest feed nearly always, so the front
+  // door read "behind" all day and raised the stopped-lane alarm every day the
+  // daily run landed a minute late — about a lane that was publishing. The
+  // section keeps its own `generated_at`, and the renderer dates it there
+  // against its own cadence.
   const stamps = sections
-    .filter((s) => s.ok && s.generated_at)
+    .filter((s) => s.ok && s.generated_at && s.key !== "ci")
     .map((s) => Date.parse(s.generated_at))
     .filter((t) => !Number.isNaN(t));
 
