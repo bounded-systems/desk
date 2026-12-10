@@ -686,16 +686,21 @@ export function renderPrs(d, now = Date.now(), edgeTtlSeconds = 60, origin = nul
 
 // `markerLabel` and `noun` are what the rank slot and the where-line MEAN on
 // each section, spelled out for assistive tech. They differ per section and the
-// row cannot guess them: the same position holds a board score under Issues, a
-// status under Claims and a PR number under PRs, which is precisely why the row
-// takes them as arguments rather than inferring one.
+// row cannot guess them: the same position holds a board score under Issues and
+// a finding count under Repo health, which is precisely why the row takes them
+// as arguments rather than inferring one.
+//
+// A null `markerLabel` means the section has NO marker, whatever its feed puts
+// in `note` (desk#61). Claims and PRs match their own pages: the claims page
+// drops the slot (#10) and the PRs page drops the `#N` that only repeated the
+// where-line, so the overview must not bring either back.
 const SECTION_COPY = {
   issues: { title: "Issues", label: "claimable", blurb: "what is worth picking up, ranked by the board",
     markerLabel: "Board score", noun: "issue" },
   claims: { title: "Claims", label: "claimed", blurb: "what is already spoken for",
-    markerLabel: "Status", noun: "issue" },
+    markerLabel: null, noun: "issue" },
   prs: { title: "PRs", label: "open", blurb: "changes awaiting a check",
-    markerLabel: "Pull request", noun: "pull request" },
+    markerLabel: null, noun: "pull request" },
   ci: { title: "Repo health", label: "with findings",
     blurb: "which public repos run the standard CI, and whether it passes — measured daily by the standard's own repo",
     markerLabel: "Findings", noun: "repo" },
@@ -769,8 +774,8 @@ function overviewSection(s) {
     ? board(
         s.items.map((i) =>
           row({
-            marker: i.note ?? null,
-            markerLabel: copy.markerLabel,
+            marker: copy.markerLabel == null ? null : i.note ?? null,
+            markerLabel: copy.markerLabel ?? "",
             title: i.title,
             url: i.url,
             repo: i.repo,
