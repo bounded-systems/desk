@@ -184,6 +184,19 @@ const row = ({ marker, markerLabel = "", title, url, repo, number, noun, suffix 
 };
 
 /**
+ * A heading for the rows on a single-host page, for assistive technology only.
+ *
+ * Those three pages were an `<h1>` and then nothing: the lede, the stamp, the
+ * tiles and up to seventy rows followed with no second heading, so heading
+ * navigation — the first thing a screen-reader user tries — had one stop, at the
+ * top. This is the second stop, immediately before the rows or the line that
+ * says there are none. It is visually hidden because the sighted page already
+ * shows where the list begins; the overview needs none, its sections each carry
+ * a visible `<h2>`.
+ */
+const listHeading = (text) => `<h2 class="visually-hidden">${esc(text)}</h2>`;
+
+/**
  * The rows, as a list.
  *
  * `<ol>` rather than `<ul>` on all four pages: the order carries information on
@@ -469,7 +482,14 @@ ${body}
 `;
 }
 
-/** The shared footer line: every page says where the other three are. */
+/**
+ * The shared footer line: every page says where the other three are.
+ *
+ * It is a `<nav>` so there is a landmark to jump to. The `<footer>` it sits in
+ * is inside `<main>`, where a footer is NOT a contentinfo landmark, so without
+ * this the only way to the other three hosts was to read past every row. `<nav>`
+ * is a plain block with no margin, padding or border, so nothing moves on screen.
+ */
 function elsewhere(self) {
   const links = [
     ["desk", "https://desk.bounded.tools", "everything at a glance"],
@@ -477,9 +497,9 @@ function elsewhere(self) {
     ["claims", "https://claims.bounded.tools", "what is already taken"],
     ["prs", "https://prs.bounded.tools", "what is awaiting a check"],
   ].filter(([k]) => k !== self);
-  return `<p class="muted">Also: ${links
+  return `<nav aria-label="Other boards"><p class="muted">Also: ${links
     .map(([k, href, what]) => `<a href="${href}">${esc(k)}.bounded.tools</a> — ${esc(what)}`)
-    .join("; ")}.</p>`;
+    .join("; ")}.</p></nav>`;
 }
 
 // ── issues.bounded.tools ─────────────────────────────────────────────────────
@@ -549,6 +569,7 @@ export function renderIssues(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
     <p class="lede">${esc(description)}</p>
       ${stamp(d.generated_at, now, edgeTtlSeconds)}
       ${issueTiles(d)}
+      ${listHeading("Claimable issues")}
       ${issueRows(d)}
       <footer>${issuesHeldBack(d)}<p class="muted">Work already spoken for is not listed here — it lives at <a href="https://claims.bounded.tools">claims.bounded.tools</a>.</p>${elsewhere("issues")}</footer>`,
     "",
@@ -587,6 +608,7 @@ export function renderClaims(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
         ${tile(d.count, "claimed")}
         ${tile((d.withheld || {}).finished ?? 0, "finished, still labelled")}
       </div>
+      ${listHeading("Claimed work")}
       ${list}
       <footer>${held}<p class="muted">This page says <em>that</em> a row is claimed, never <em>by whom</em>: the public feed
         does not carry assignees, on purpose — it publishes the board's ranking, not a roster of who is
@@ -675,6 +697,7 @@ export function renderPrs(d, now = Date.now(), edgeTtlSeconds = 60, origin = nul
         ${tile(c.not_measured, "not gated")}
         ${tile(c.unknown, "unknown")}
       </div>
+      ${listHeading("Open pull requests")}
       ${list}
       <footer><p class="muted">Every PR should name an issue that carries a live claim, and
         <code>pr-claim</code> checks it on each pull request. <strong>No live claim</strong> means the
