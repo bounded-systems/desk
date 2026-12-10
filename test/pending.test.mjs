@@ -241,3 +241,14 @@ test("valid JSON with no url is treated as absent — a notification must point 
   assert.deepEqual(await pendingApprovals(kv), []);
   assert.equal((await pending(kv)).kind, "board");
 });
+
+test("a malformed percent-escape in the id is a refusal that names the field, not a throw", () => {
+  // `new URL` keeps a broken escape in the pathname and decodeURIComponent
+  // throws on it. Uncaught, that is a 500 from /approval and POST /human, where
+  // every other bad url is a 400 that says which field was wrong.
+  const bad = "https://keeper.bounded.tools/a/%E0%A4%A";
+  assert.equal(ceremonyIdFrom(bad), null);
+  const r = validateApproval({ title: "t", body: "b", url: bad });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /url/);
+});
