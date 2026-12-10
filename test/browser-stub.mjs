@@ -141,5 +141,35 @@ export function runInstall(source, { addFails = false } = {}) {
   return { settled: () => waited, skipped: () => skipWaiting, added: () => added };
 }
 
+/**
+ * Tap a notification in the served /sw.js (#71).
+ *
+ * `queue` is what /queue.json answers: an object is a 200 JSON body, a number
+ * is a bare status, and `throws` is a fetch that never reaches the origin.
+ * `opened` RECORDS WHERE THE TAP WENT, which is the observation the assertions
+ * need, and `fetched` what the worker asked the origin for.
+ */
+export async function runClick(source, { url, queue = null, throws = false, windows = [] } = {}) {
+  const opened = [], fetched = [];
+  let waited = null, onClick = null;
+  const ctx = { console: { info() {}, warn() {}, error() {} }, Promise, Error, Response, Array, URL,
+    fetch: async (u) => {
+      fetched.push(u);
+      if (throws) throw new TypeError("Failed to fetch");
+      if (typeof queue === "number") return new Response("", { status: queue });
+      return new Response(JSON.stringify(queue), { status: 200, headers: { "content-type": "application/json" } });
+    },
+    caches: { open: async () => ({ add: async () => {} }), keys: async () => [], delete: async () => {}, match: async () => undefined },
+    self: { location: { origin: "https://desk.bounded.tools" },
+      addEventListener: (t, f) => { if (t === "notificationclick") onClick = f; },
+      skipWaiting: async () => {},
+      clients: { claim: async () => {}, matchAll: async () => windows, openWindow: async (u) => { opened.push(u); } } } };
+  vm.createContext(ctx);
+  vm.runInContext(source, ctx);
+  onClick({ notification: { close() {}, data: { url } }, waitUntil: (p) => { waited = p; } });
+  await waited;
+  return { opened, fetched };
+}
+
 /** Let the pending microtask/timer chain drain. */
 export const settle = async (n = 8) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };

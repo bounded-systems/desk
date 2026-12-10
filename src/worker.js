@@ -273,14 +273,47 @@ self.addEventListener("notificationclick", (event) => {
     // An approval points at the keeper, which is a DIFFERENT origin — focusing an
     // existing desk window would silently drop the reader somewhere else than
     // the tap promised. So an off-origin target always opens.
-    const offOrigin = /^https:\/\//.test(target) && !target.startsWith(self.location.origin);
+    //
+    // NO REGEX HERE. This script is served from a template literal, which drops
+    // the backslash before each slash: a slash-escaped https pattern was served
+    // as the regex /^https:/ followed by a line comment, so every target counted
+    // as off-origin and an open desk window was never focused.
+    //
+    // ORIGINS are compared, not prefixes: desk.bounded.tools.evil.example starts
+    // with this origin and is not it. A target that will not parse is treated as
+    // somewhere else.
+    let offOrigin = true;
+    try { offOrigin = new URL(target, self.location.origin).origin !== self.location.origin; } catch (_) {}
     if (!offOrigin) {
       const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const c of all) { if ("focus" in c) return c.focus(); }
     }
-    if (self.clients.openWindow) return self.clients.openWindow(target);
+    if (self.clients.openWindow) return self.clients.openWindow(offOrigin ? await stillPending(target) : target);
   })());
 });
+
+// A SHOWN NOTIFICATION OUTLIVES ITS CEREMONY (#71). Once shown it belongs to the
+// operating system, and nothing here can take it back, so a tap minutes after
+// the approval was approved, used or lapsed landed on a keeper page that only
+// refused. The tap is the one moment this worker runs again, so it asks the
+// queue then: an approval the queue still lists opens as before; one it no
+// longer lists opens the queue, which says what is outstanding now.
+//
+// A queue that cannot be read decides nothing: offline, signed out or a
+// refusal opens the keeper link as before, because the keeper refuses a spent
+// link in its own words and a live approval must never be hidden by a failed
+// read.
+async function stillPending(target) {
+  try {
+    const res = await fetch("/queue.json", { cache: "no-store", credentials: "same-origin" });
+    if (!res.ok) return target;
+    const j = await res.json();
+    if (!j || j.kind !== "queue" || !Array.isArray(j.approvals)) return target;
+    return j.approvals.some((a) => a && a.url === target) ? target : "/queue";
+  } catch (_) {
+    return target;
+  }
+}
 `;
 
 // The opt-in script (#766). Served from this origin so `script-src 'self'` is
