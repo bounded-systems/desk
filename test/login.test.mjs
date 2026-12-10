@@ -836,6 +836,24 @@ test("THE ANSWER DOOR OPENS FOR A SESSION AND FOR NOTHING ELSE", async () => {
   assert.equal(stored.answer.rung, "human-reviewed");
 });
 
+test("AN ANSWER RECORDS WHICH CREDENTIAL GAVE IT, in the record and not in what a reader sees", async () => {
+  const kv = fakeKv();
+  const e = env({ SUBSCRIPTIONS: kv });
+  const { auth, credentialId } = await enrol(kv);
+  const cookie = cookieOf(await signIn(kv, e, auth));
+  const q = await putQuestion(kv, validateQuestion({ prompt: "ship it?", choices: ["yes", "no"], no_answer_policy: "block" }).value);
+
+  // A body that claims to be someone else changes nothing: `by` is written from
+  // the session, never taken from the caller.
+  const res = await req(e, `/human/${q.id}/answer`, { method: "POST", body: { value: "yes", by: "someone-else" }, cookie });
+  assert.equal(res.status, 200);
+  const stored = JSON.parse(kv.map.get(`question:${q.id}`));
+  assert.equal(stored.answer.by, credentialId);
+  // The per-question page is readable without a login, so the credential id is
+  // kept for audit and not added to the view.
+  assert.equal("by" in (await res.json()).answer, false);
+});
+
 // ── the queue (desk#65's actual ask) ────────────────────────────────────────
 
 test("THE QUEUE IS THE WHOLE PENDING SET, and only to a signed-in reader", async () => {
