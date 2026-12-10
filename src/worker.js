@@ -68,6 +68,7 @@ import {
   registerFinish,
   registerStart,
   revokeCredential,
+  RP_ORIGIN,
 } from "./login.js";
 import {
   validateQuestion,
@@ -976,6 +977,8 @@ export async function handleLogin(request, env, which) {
       headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra },
     });
 
+  if (crossOrigin(request)) return no(403, "cross-origin request refused: origin is not desk");
+
   // LOGOUT FIRST, ABOVE THE STORE GUARD -- the comment below used to sit under
   // that guard and was therefore false (desk#65 review). Clearing a cookie needs
   // nothing, and a deployment with no credential store must still let a person
@@ -1065,6 +1068,23 @@ async function selectQueue(request, env) {
 }
 
 /**
+ * True when a browser says this request did not come from desk's own origin.
+ *
+ * The session cookie is SameSite=Strict, which is per SITE: keeper., issues. and
+ * claims. are the same site as desk., so script there can send a "simple" POST
+ * (text/plain, no preflight) that carries the cookie. A browser always states
+ * where such a request came from, so the cookie-gated POSTs refuse a stated
+ * origin that is not ours. A caller that sends neither header is not a browser
+ * acting on a person's cookie and is left to the door's own checks.
+ */
+function crossOrigin(request) {
+  const origin = request.headers.get("origin");
+  if (origin !== null && origin !== RP_ORIGIN) return true;
+  const site = request.headers.get("sec-fetch-site");
+  return site !== null && site !== "same-origin" && site !== "none";
+}
+
+/**
  * Record a person's answer — BEHIND DESK LOGIN (desk#65).
  *
  * The seam is `mayAnswer`, one named predicate in questions.js, and it is
@@ -1084,6 +1104,7 @@ export async function handleAnswer(request, env, id) {
       headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra },
     });
 
+  if (crossOrigin(request)) return no(403, "cross-origin request refused: origin is not desk");
   if (!env.SUBSCRIPTIONS) return no(503, "no subscription store is configured on this deployment");
 
   const may = await mayAnswer(request, env);
