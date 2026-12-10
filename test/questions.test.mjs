@@ -500,3 +500,7 @@ test("LISTING THE CORPUS NEEDS THE SAME CREDENTIAL ANSWERING DOES", async () => 
   // And an empty env is a refusal, not a throw and not an admission.
   assert.equal((await mayList(new Request("https://desk.bounded.tools/human.json"), {})).ok, false);
 });
+
+test("a malformed percent-escape in a question id is null, not a throw", () => {
+  assert.equal(questionIdFrom("https://desk.bounded.tools/human/%E0%A4%A"), null);
+});

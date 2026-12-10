@@ -81,7 +81,14 @@ export function ceremonyIdFrom(url) {
   if (u.protocol !== "https:" || u.hostname !== "keeper.bounded.tools") return null;
   const m = /^\/a\/([^/]+)$/.exec(u.pathname);
   if (!m) return null;
-  const id = decodeURIComponent(m[1]);
+  // `new URL` keeps a broken escape (`%E0%A4%A`) in the pathname, and decoding
+  // it throws. That is not an approval URL, so it gets the same null.
+  let id;
+  try {
+    id = decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
   return RE_CEREMONY_ID.test(id) ? id : null;
 }
 

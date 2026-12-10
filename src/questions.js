@@ -132,7 +132,13 @@ export function questionIdFrom(url) {
   if (u.protocol !== "https:" || u.hostname !== DESK_HOSTNAME) return null;
   const m = /^\/human\/([^/]+)$/.exec(u.pathname);
   if (!m) return null;
-  const id = decodeURIComponent(m[1]);
+  // A broken escape throws on decode; it is not a question URL, so null.
+  let id;
+  try {
+    id = decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
   return RE_QUESTION_ID.test(id) ? id : null;
 }
 
