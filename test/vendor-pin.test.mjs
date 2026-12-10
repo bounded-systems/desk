@@ -49,21 +49,24 @@ test("the pin is a pin, not an absence — undefined === undefined is green for 
 });
 
 // The comparison the pin cannot make. Desk's CI has no keeper checkout, so this
-// is conditional — and it is LOUD about which half ran rather than skipping in
-// silence, because "green" must not mean two different things.
-const infra = "/home/user/infra/cloudflare/keeper/src/webauthn.mjs";
-const haveInfra = existsSync(infra);
+// is conditional on being told where one is:
+//
+//   KEEPER_WEBAUTHN_PATH=<infra>/cloudflare/keeper/src/webauthn.mjs node --test test/*.test.mjs
+//
+// IT USED TO READ A HARD-CODED /home/user/infra/... PATH that exists on no
+// runner and no dev machine, and when the path was absent it asserted that the
+// path was absent. That passed for ever and compared nothing. Now there are
+// three outcomes and each is what it says: no path is a SKIP, which the runner
+// counts and prints as one; a path with the same bytes passes; a path with
+// different bytes, or a path that is not there, fails.
+// test/vendor-parity-switch.test.mjs runs this file each way to hold it to that.
+const keeper = process.env.KEEPER_WEBAUTHN_PATH;
 test(
-  haveInfra
-    ? "and the copy is byte-identical to infra's, which is on disk here"
-    : "NO KEEPER CHECKOUT ON DISK — parity with infra was NOT checked, only the pin",
+  "the copy is byte-identical to the keeper's",
+  { skip: keeper ? false : "KEEPER_WEBAUTHN_PATH is not set — parity with infra was NOT checked, only the pin" },
   () => {
-    if (!haveInfra) {
-      // Not a skip: an assertion that records what was not proved.
-      assert.equal(existsSync(infra), false);
-      return;
-    }
-    assert.deepEqual(readFileSync(vendorPath), readFileSync(infra));
+    assert.ok(existsSync(keeper), `KEEPER_WEBAUTHN_PATH names ${keeper}, which is not there`);
+    assert.ok(readFileSync(vendorPath).equals(readFileSync(keeper)), "the vendored verifier differs from the keeper's — re-vendor (see webauthn.pin.json)");
   },
 );
 
