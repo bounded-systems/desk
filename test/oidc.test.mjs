@@ -16,14 +16,57 @@ test("EVERY pinned lane is accepted, not just the first", async () => {
   // The list is a capability grant, and the failure it must not have is a lane
   // that was added to the constant and does not actually work — noticed at 3am
   // by an approval notice that never arrived. So this iterates the constant
-  // rather than naming a ref: adding an entry adds a case here for free, and a
-  // typo in one is a red test rather than a silent hole.
+  // rather than naming a ref: adding an entry adds a case here for free. What
+  // it cannot catch is a typo — see the golden list below for that.
   const iss = await issuer();
   assert.ok(NOTIFY_WORKFLOW_REFS.length >= 10, "the projection, desk deploy, the announce lane, and infra's seven ceremony lanes");
   for (const ref of NOTIFY_WORKFLOW_REFS) {
     const claims = await verifyNotifyCaller(await iss.mint({ workflowRef: ref }), { getJwks: iss.getJwks });
     assert.equal(claims.job_workflow_ref, ref);
   }
+});
+
+// THE LOOP ABOVE CANNOT SEE A TYPO, whatever its comment says. It mints each
+// token from the constant and checks the verifier against the same constant: a
+// misspelt ref is minted misspelt and accepted. It proves the verifier walks the
+// whole list and nothing about what is ON the list.
+//
+// This is the half that can fail. The grant is written out a second time, by
+// hand, so a changed, added or dropped entry in src/oidc.js is red until someone
+// writes the same line here. That is two reviewed lines per lane, on purpose.
+// It still cannot tell that a workflow exists in another repo; nothing in this
+// repo reads another repo's files.
+const GRANTED = [
+  "bounded-systems/.github-private/.github/workflows/adopt-claude-harness.yml@refs/heads/main",
+  "bounded-systems/.github-private/.github/workflows/front-desk-projection.yml@refs/heads/main",
+  "bounded-systems/.github-private/.github/workflows/front-desk-reroll.yml@refs/heads/main",
+  "bounded-systems/.github-private/.github/workflows/merge-claude-harness.yml@refs/heads/main",
+  "bounded-systems/.github-private/.github/workflows/org-baseline.yml@refs/heads/main",
+  "bounded-systems/.github-private/.github/workflows/org-sync.yml@refs/heads/main",
+  "bounded-systems/.github-private/.github/workflows/reroll-claude-harness.yml@refs/heads/main",
+  "bounded-systems/.github/.github/workflows/announce-ceremony.yml@refs/heads/main",
+  "bounded-systems/.github/.github/workflows/site-deploy.yml@refs/heads/main",
+  "bounded-systems/bounded.tools/.github/workflows/deploy.yml@refs/heads/main",
+  "bounded-systems/desk/.github/workflows/announce-ceremony.yml@refs/heads/main",
+  "bounded-systems/desk/.github/workflows/deploy.yml@refs/heads/main",
+  "bounded-systems/front-desk-scheduler/.github/workflows/lease-deploy.yml@refs/heads/main",
+  "bounded-systems/infra/.github/workflows/boot-deploy.yml@refs/heads/main",
+  "bounded-systems/infra/.github/workflows/broker-deploy.yml@refs/heads/main",
+  "bounded-systems/infra/.github/workflows/create-app.yml@refs/heads/main",
+  "bounded-systems/infra/.github/workflows/drop-deploy.yml@refs/heads/main",
+  "bounded-systems/infra/.github/workflows/hooks-deploy.yml@refs/heads/main",
+  "bounded-systems/infra/.github/workflows/keeper-deploy.yml@refs/heads/main",
+  "bounded-systems/infra/.github/workflows/pathbase-door-deploy.yml@refs/heads/main",
+  "bounded-systems/infra/.github/workflows/repo-admin-apply.yml@refs/heads/main",
+  "bounded-systems/infra/.github/workflows/rotate-lease-key.yml@refs/heads/main",
+  "bounded-systems/infra/.github/workflows/trmnl-deploy.yml@refs/heads/main",
+];
+
+test("the grant is exactly the reviewed list, entry for entry", () => {
+  assert.deepEqual([...NOTIFY_WORKFLOW_REFS].sort(), GRANTED);
+  assert.equal(new Set(NOTIFY_WORKFLOW_REFS).size, NOTIFY_WORKFLOW_REFS.length, "no entry twice");
+  // The projection is read by position (NOTIFY_WORKFLOW_REF), so it stays first.
+  assert.equal(NOTIFY_WORKFLOW_REFS[0], "bounded-systems/.github-private/.github/workflows/front-desk-projection.yml@refs/heads/main");
 });
 
 test("infra's Worker lanes (trmnl, hooks, drop) are on the list (desk#96)", () => {
