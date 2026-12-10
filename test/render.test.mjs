@@ -862,6 +862,28 @@ test("the repo-health section links to its snapshot, says its denominator, and r
   assert.doesNotMatch(html, /issue null/);
 });
 
+// ciSummary only checked that caller and standard_run EXIST, then printed four
+// subfields. A schema change in the lane's totals read "undefined of 90 public
+// repos call the standard: undefined green".
+test("a repo-health summary with a missing or non-numeric subfield is omitted, not printed as undefined", () => {
+  const base = ciSection().totals;
+  for (const [what, totals] of [
+    ["caller.present missing", { ...base, caller: { absent: 40 } }],
+    ["caller.absent missing", { ...base, caller: { present: 49 } }],
+    ["standard_run.green missing", { ...base, standard_run: { red: 0 } }],
+    ["standard_run.red a string", { ...base, standard_run: { green: 49, red: "0" } }],
+  ]) {
+    const html = renderOverview(overview({ sections: [ciSection({ totals })] }), AT, 60);
+    assert.doesNotMatch(html, /public repos call the standard/, what);
+    assert.doesNotMatch(html, /undefined/, what);
+  }
+  // Zero is a real count, not a missing one.
+  const zero = renderOverview(overview({
+    sections: [ciSection({ totals: { ...base, standard_run: { green: 0, red: 0 } } })],
+  }), AT, 60);
+  assert.match(zero, /0 green, 0 red/);
+});
+
 test("a repo-health section with nothing flagged says so, and only then", () => {
   const html = renderOverview(overview({ sections: [ciSection({ count: 0, items: [] })] }), AT, 60);
   assert.match(html, /every standard run is green/);

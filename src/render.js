@@ -765,7 +765,11 @@ const EMPTY_COPY = {
  */
 function ciSummary(s) {
   const t = s.totals;
-  if (!t || !t.caller || !t.standard_run) return "";
+  // All four counts the sentence prints must be numbers: a changed schema would
+  // otherwise read "undefined of N repos call the standard: undefined green".
+  if (!t || ![t.caller?.present, t.caller?.absent, t.standard_run?.green, t.standard_run?.red].every(Number.isInteger)) {
+    return "";
+  }
   const rows = t.rows ?? "?";
   const gaps = t.gaps ? ` ${esc(t.gaps)} could not be measured.` : "";
   const selftest = s.standard ? ` The standard's own selftest is ${esc(s.standard)}.` : "";
