@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { AVATAR_SVG, AVATAR_460, AVATAR_1024, iconBytes } from "../src/icons.js";
+import { AVATAR_SVG, AVATAR_460, AVATAR_1024, ICON_PNGS, iconBytes } from "../src/icons.js";
 import { ASSETS, MANIFEST, sha256, vendored } from "../scripts/make-icons.mjs";
 
 test("the committed bytes match their recorded hashes — no install needed", async () => {
@@ -71,4 +71,19 @@ test("the PNGs really are the sizes they are served as", () => {
     assert.equal(w, want);
     assert.equal(h, want, "square");
   }
+});
+
+test("what the Worker serves is byte-identical to the vendored brand files", async () => {
+  // The hash check above covers brand/*, but the Worker serves src/icons.js: a
+  // hand edit or stale regeneration of the embedded base64 would pass it. 200 is
+  // the one behind /apple-touch-icon.png and /icon-200.png, and had no check at all.
+  for (const [b64, file] of [
+    [ICON_PNGS[200], "brand/avatar-forest-200.png"],
+    [AVATAR_460, "brand/avatar-forest-460.png"],
+    [AVATAR_1024, "brand/avatar-forest-1024.png"],
+  ]) {
+    const want = await readFile(file);
+    assert.ok(Buffer.from(iconBytes(b64)).equals(want), `${file} differs from what src/icons.js serves`);
+  }
+  assert.equal(AVATAR_SVG, await readFile("brand/avatar-forest.svg", "utf8"));
 });
