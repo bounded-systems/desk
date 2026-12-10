@@ -19,6 +19,8 @@
 //   - `report-to` (Reporting API) sends `application/reports+json`:
 //     [ { "type": "csp-violation", "body": { ... } }, ... ]
 
+import { readCapped } from "./body.js";
+
 /** The path both directives point at, on every host. */
 export const CSP_REPORT_PATH = "/csp-report";
 
@@ -109,35 +111,6 @@ export function reportsFrom(parsed) {
   return [];
 }
 
-/**
- * The body as text, or null once it passes `max` bytes. Read in chunks and
- * stopped there, so a chunked body with no content-length is never buffered
- * whole.
- */
-async function boundedText(request, max) {
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const chunks = [];
-  let size = 0;
-  for (;;) {
-    const { done: end, value } = await reader.read();
-    if (end) break;
-    size += value.byteLength;
-    if (size > max) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(size);
-  let at = 0;
-  for (const c of chunks) {
-    all.set(c, at);
-    at += c.byteLength;
-  }
-  return new TextDecoder().decode(all);
-}
-
 const done = (status) => new Response(null, { status, headers: { "cache-control": "no-store" } });
 
 /**
@@ -151,9 +124,7 @@ export async function handleCspReport(request, host, log = console.log) {
   if (type !== "application/csp-report" && type !== "application/reports+json" && type !== "application/json") {
     return done(415);
   }
-  const declared = Number(request.headers.get("content-length") || 0);
-  if (declared > MAX_REPORT_BYTES) return done(413);
-  const text = await boundedText(request, MAX_REPORT_BYTES);
+  const text = await readCapped(request, MAX_REPORT_BYTES);
   if (text === null) return done(413);
   let parsed;
   try {

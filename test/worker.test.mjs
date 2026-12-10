@@ -657,6 +657,47 @@ test("an oversized body is refused before it is parsed", async () => {
   assert.equal(env.SUBSCRIPTIONS.map.size, 0);
 });
 
+test("an oversized body is refused without being read to the end", async () => {
+  // The route is anonymous, so what it buffers before refusing is the cost an
+  // attacker sets. A body that streams forever must be cut off at the limit.
+  const env = { ...ENV, VAPID_PUBLIC_KEY: TEST_VAPID_PUBLIC, SUBSCRIPTIONS: kvStub() };
+  let pulled = 0;
+  const chunk = new TextEncoder().encode("x".repeat(1024));
+  const body = new ReadableStream({
+    pull(controller) {
+      if (pulled >= 1000) return controller.close();
+      pulled++;
+      controller.enqueue(chunk);
+    },
+  });
+  const res = await worker.fetch(
+    new Request("https://desk.bounded.tools/subscribe", { method: "POST", body, duplex: "half" }),
+    env,
+  );
+  assert.equal(res.status, 413);
+  assert.ok(pulled < 20, `read ${pulled} KiB of a body that was refused at 4 KiB`);
+});
+
+test("a declared length over the limit is refused before the body is touched", async () => {
+  const env = { ...ENV, VAPID_PUBLIC_KEY: TEST_VAPID_PUBLIC, SUBSCRIPTIONS: kvStub() };
+  let pulled = 0;
+  const body = new ReadableStream({
+    pull(controller) {
+      if (pulled >= 50) return controller.close();
+      pulled++;
+      controller.enqueue(new TextEncoder().encode("x"));
+    },
+  });
+  const res = await worker.fetch(
+    new Request("https://desk.bounded.tools/subscribe", {
+      method: "POST", body, duplex: "half", headers: { "content-length": "100000" },
+    }),
+    env,
+  );
+  assert.equal(res.status, 413);
+  assert.ok(pulled <= 1, `pulled ${pulled} chunks of a body declared too large`);
+});
+
 test("/subscribe exists on desk and nowhere else", async () => {
   for (const host of STATIC_HOSTS) {
     const env = { ...ENV, VAPID_PUBLIC_KEY: TEST_VAPID_PUBLIC, SUBSCRIPTIONS: kvStub() };
