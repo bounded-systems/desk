@@ -64,6 +64,17 @@ const whereText = (html) => {
   return m ? m[1].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim() : null;
 };
 
+// The where-line as it reaches the ACCESSIBLE NAME: the aria-hidden separators
+// removed whole, the visually-hidden text kept. No whitespace is added between
+// elements, because inline text is joined as-is — which is the defect #114 was:
+// with the `·` hidden and nothing in its place, this read "prxissue 434".
+const whereName = (html) => {
+  const m = /<span class="row__where">([\s\S]*?)<\/span>\s*<\/a>/.exec(html);
+  return m
+    ? m[1].replace(/<span aria-hidden="true">[^<]*<\/span>/g, "").replace(/<[^>]*>/g, "").trim()
+    : null;
+};
+
 test("fresh: names the cache window without overclaiming what it bounds", () => {
   const html = renderIssues(board(), FRESH, 60);
   assert.match(html, /up to 60s/);
@@ -183,8 +194,9 @@ test("the claims page renders rows without a marker, and the age", () => {
   assert.match(html, /Claims — Bounded Systems/);
   // Repo, separator and number, in that order — and the accessible name now
   // carries the noun too, so a links list can tell prx#434 from prx#9.
-  assert.equal(whereText(html), "— prx · issue 434");
-  assert.match(html, /<span class="visually-hidden">issue <\/span>434/);
+  assert.equal(whereText(html), "— prx · , issue 434");
+  assert.equal(whereName(html), "— prx, issue 434");
+  assert.match(html, /<span class="visually-hidden">, issue <\/span>434/);
   assert.match(html, /3 hours ago/);
   assert.match(html, /a &lt;fix&gt;/);   // escaping holds
 });
@@ -260,7 +272,10 @@ test("the PR page renders rows, the claim state, and the age", () => {
   // The rank slot is GONE on this page: it printed `#1001` while the where-line
   // printed `prx · 1001`, the same number twice, one of them without the repo
   // that gives it meaning. The where-line is the one that survives.
-  assert.equal(whereText(html), "— prx · pull request 1001 · no live claim");
+  assert.equal(whereText(html), "— prx · , pull request 1001 · , no live claim");
+  // #114: every hidden separator leaves a literal boundary in the name. Before,
+  // this was "— prxpull request 1001no live claim".
+  assert.equal(whereName(html), "— prx, pull request 1001, no live claim");
   assert.doesNotMatch(html, /class="row__score"/);
   assert.match(html, /no live claim/);
   assert.match(html, /3 hours ago/);
@@ -289,7 +304,8 @@ test("a compliant row is not annotated", () => {
   // Was `doesNotMatch(/· /)`, which is no longer specific enough: every row's
   // where-line separates the repo from the number with one. The claim about a
   // compliant row is that NOTHING follows the number.
-  assert.equal(whereText(html), "— prx · pull request 1");
+  assert.equal(whereText(html), "— prx · , pull request 1");
+  assert.equal(whereName(html), "— prx, pull request 1");
 });
 
 // The Worker and the feed deploy independently, so an unrecognised or absent
@@ -298,7 +314,8 @@ test("an unrecognised claim state renders as unknown", () => {
   const html = renderPrs(
     prs({ items: [{ repo: "bounded-systems/prx", number: 1, title: "x", url: "https://e/1", labels: [], claim: "from-a-newer-producer" }] }),
     AT, 60);
-  assert.equal(whereText(html), "— prx · pull request 1 · unknown");
+  assert.equal(whereText(html), "— prx · , pull request 1 · , unknown");
+  assert.equal(whereName(html), "— prx, pull request 1, unknown");
   assert.doesNotMatch(html, /undefined/);
 });
 
@@ -678,8 +695,8 @@ test("the accessible name of a row carries the repo and the number", () => {
   // dependabot bumps.
   const html = liveHtml();
   assert.match(html, /<span class="visually-hidden"> — <\/span>prx/);
-  assert.match(html, /<span class="visually-hidden">issue <\/span>434/);
-  assert.match(html, /<span class="visually-hidden">pull request <\/span>1088/);
+  assert.match(html, /<span class="visually-hidden">, issue <\/span>434/);
+  assert.match(html, /<span class="visually-hidden">, pull request <\/span>1088/);
   // And the rank slot says what it is, which differs per section.
   assert.match(html, /<span class="visually-hidden">Board score <\/span>17\.30/);
 });
