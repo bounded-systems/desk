@@ -63,12 +63,15 @@ test("every row still renders as a distinct string", () => {
   // path and two SHAs, which is exactly where a basename or a 7-hex prefix could
   // collide. This covers the recorded feed, not the future; the href is
   // untouched either way, so a future collision is cosmetic.
+  // Numbered rows only: a repo-health row is told apart by its repo, and several
+  // repos share one summary sentence.
+  const numbered = rows.filter((r) => r.number != null);
   const rendered = new Set();
-  for (const r of rows) {
+  for (const r of numbered) {
     const c = compress(r.title);
     rendered.add(c.delta === null ? c.subject : `${c.subject}  ${c.delta}`);
   }
-  assert.equal(rendered.size, new Set(rows.map((r) => r.url)).size);
+  assert.equal(rendered.size, new Set(numbered.map((r) => r.url)).size);
 });
 
 test("compression is real, and measured on the worst row", () => {

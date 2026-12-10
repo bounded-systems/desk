@@ -258,7 +258,7 @@ test("the rows are a real list, and each section is a named landmark", async (t)
         ids.add(el.id);
       }
       const secs = [...document.querySelectorAll("section.sec")];
-      if (secs.length !== 3) bad.push(`${secs.length} sections`);
+      if (secs.length !== 4) bad.push(`${secs.length} sections`);
       for (const s of secs) {
         const ref = s.getAttribute("aria-labelledby");
         if (!ref) bad.push(`section ${s.id} has no aria-labelledby`);
@@ -287,7 +287,8 @@ test("a row announces its repo and number, not just its title", async (t) => {
   // Every accessible name is distinct: in a links list, two dependabot bumps
   // that differ only in a path used to be the same string.
   assert.equal(new Set(names).size, names.length, "two rows announce the same name");
-  for (const n of names) assert.match(n, / — \S+ · , (issue|pull request) \d+/, `bare name: ${n}`);
+  // A repo-health row is about a repo, not an issue, so it has no number to announce.
+  for (const n of names) assert.match(n, / — \S+(?: · , (?:issue|pull request) \d+)?$/, `bare name: ${n}`);
 });
 
 test("the three freshness bands differ by something other than colour", async (t) => {

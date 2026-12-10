@@ -1,5 +1,5 @@
 {
-  "_source": "Captured from https://desk.bounded.tools/board.json on 2026-08-30T22:57Z; the projection's own generated_at is 2026-08-30T22:55:19Z. Real rows, real titles, real SHAs — recorded EVIDENCE, not a fixture written to make a test pass. Re-capture it and the assertions must still hold; if they stop holding, the page changed.",
+  "_source": "Captured from https://desk.bounded.tools/board.json on 2026-08-30T22:57Z; the projection's own generated_at is 2026-08-30T22:55:19Z. Real rows, real titles, real SHAs — recorded EVIDENCE, not a fixture written to make a test pass. Re-capture it and the assertions must still hold; if they stop holding, the page changed. The fourth section (ci, repo health) was added on 2026-11-26 from https://desk.bounded.tools/board.json (generated_at 2026-11-25T17:39:04Z): the original capture predates it, and the layout checks never saw a row with a null number or a long gate summary.",
   "ok": true,
   "generated_at": "2026-08-30T22:55:19Z",
   "head": 5,
@@ -133,6 +133,79 @@
         }
       ],
       "generated_at": "2026-08-30T22:55:19Z"
+    },
+    {
+      "key": "ci",
+      "host": "github.com/bounded-systems/.github",
+      "ok": true,
+      "count": 91,
+      "shown": 91,
+      "href": "https://raw.githubusercontent.com/bounded-systems/.github/repo-standard-conformance/repo-standard-conformance.json",
+      "totals": {
+        "rows": 91,
+        "caller": {
+          "present": 49,
+          "absent": 42,
+          "unreadable": 0
+        },
+        "standard_run": {
+          "green": 48,
+          "red": 1,
+          "other": 0,
+          "none": 0,
+          "unreadable": 0
+        },
+        "test_lane": {
+          "present": 47,
+          "absent": 32,
+          "n/a": 11,
+          "unmeasured": 1
+        },
+        "findings": 102,
+        "gaps": 1,
+        "gated": 42,
+        "arming_lane": 47,
+        "gate_ready": 38
+      },
+      "standard": "green",
+      "items": [
+        {
+          "repo": "bounded-systems/conformance",
+          "number": null,
+          "title": "merge-group-absent; carries a toolchain but no test lane — its tests, if any, gate nothing; the latest standard run on its default branch is red; calls the standard, but nothing on its default branch requires it — green gates nothing",
+          "url": "https://github.com/bounded-systems/conformance",
+          "note": "4"
+        },
+        {
+          "repo": "bounded-systems/claude-box",
+          "number": null,
+          "title": "merge-group-absent; calls the standard, but nothing on its default branch requires it — green gates nothing",
+          "url": "https://github.com/bounded-systems/claude-box",
+          "note": "2"
+        },
+        {
+          "repo": "bounded-systems/conformance-kit",
+          "number": null,
+          "title": "merge-group-absent; calls the standard, but nothing on its default branch requires it — green gates nothing",
+          "url": "https://github.com/bounded-systems/conformance-kit",
+          "note": "2"
+        },
+        {
+          "repo": "bounded-systems/door-concierge",
+          "number": null,
+          "title": "merge-group-absent; calls the standard, but nothing on its default branch requires it — green gates nothing",
+          "url": "https://github.com/bounded-systems/door-concierge",
+          "note": "2"
+        },
+        {
+          "repo": "bounded-systems/door-keeper",
+          "number": null,
+          "title": "merge-group-absent; calls the standard, but nothing on its default branch requires it — green gates nothing",
+          "url": "https://github.com/bounded-systems/door-keeper",
+          "note": "2"
+        }
+      ],
+      "generated_at": "2026-11-25T17:39:04Z"
     }
   ]
 }

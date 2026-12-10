@@ -814,7 +814,7 @@ test("the rows are a list, and each section is a named landmark", () => {
   }
 });
 
-test("all three sections reserve the rank rail, including the one with no ranks", () => {
+test("all four sections reserve the rank rail, including the one with no ranks", () => {
   // Measured on the live page: the title's left edge was 90px under Issues and
   // PRs and 20px under Claims, because the public claims feed publishes no
   // status and those rows render no marker. The board reserves the track; the
@@ -823,7 +823,7 @@ test("all three sections reserve the rank rail, including the one with no ranks"
   const claims = /<section class="sec" id="claims"[\s\S]*?<\/section>/.exec(html)[0];
   assert.match(claims, /<ol class="board board--railed"/);
   assert.doesNotMatch(claims, /class="row__score"/, "a claims row invented a marker");
-  assert.equal([...html.matchAll(/class="board board--railed"/g)].length, 3);
+  assert.equal([...html.matchAll(/class="board board--railed"/g)].length, 4);
 });
 
 // ── Freshness, told apart without colour ────────────────────────────────────
