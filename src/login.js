@@ -619,10 +619,14 @@ export async function loginFinish(kv, body = {}, env = {}, now = Date.now()) {
   if (result.signCount > 0) {
     const fresh = await getCredential(kv, credential.credentialId);
     if (fresh && fresh.status === "live") {
+      // A regression keeps the stored count: the lower one overwrote the
+      // high-water mark, so the next use was judged against the regressed
+      // baseline and the clone signal lasted one event. The lower value goes
+      // beside it as evidence instead.
       await putCredential(kv, {
         ...fresh,
-        signCount: result.signCount,
-        ...(result.signCountRegressed ? { signCountRegressedAt: now } : {}),
+        signCount: result.signCountRegressed ? Math.max(fresh.signCount || 0, result.signCount) : result.signCount,
+        ...(result.signCountRegressed ? { signCountRegressedAt: now, signCountRegressedTo: result.signCount } : {}),
       });
     }
   }

@@ -716,6 +716,27 @@ test("the sign count is still recorded on a login that raced nothing", async () 
   assert.equal((await getCredential(kv, credentialId)).signCount, 7);
 });
 
+test("a sign count that went backwards is recorded without lowering the stored high-water mark", async () => {
+  const kv = fakeKv();
+  const e = env({ SUBSCRIPTIONS: kv });
+  const { auth, credentialId } = await enrol(kv);
+
+  assert.ok((await signIn(kv, e, auth, { signCount: 10 })).ok);
+  // A clone's use, or the original's: either way the counter went backwards.
+  // Recorded, not enforced — the login still succeeds.
+  assert.ok((await signIn(kv, e, auth, { signCount: 4 })).ok);
+  const after = await getCredential(kv, credentialId);
+  assert.equal(after.signCount, 10, "the regressed value must not overwrite the high-water mark");
+  assert.equal(after.signCountRegressedTo, 4, "the regression is kept as evidence");
+  assert.equal(typeof after.signCountRegressedAt, "number");
+
+  // So a second regression is still judged against 10, not against 4.
+  assert.ok((await signIn(kv, e, auth, { signCount: 6 })).ok);
+  const again = await getCredential(kv, credentialId);
+  assert.equal(again.signCount, 10);
+  assert.equal(again.signCountRegressedTo, 6);
+});
+
 test("an activation cannot promote a credential revoked while the grant was in flight", async () => {
   const kv = fakeKv();
   const { credentialId } = await register(kv);
