@@ -69,18 +69,30 @@ export function activatesDuringTheCheck(log = []) {
   return reg;
 }
 
-/** Run the served /notify.js against a given registration and permission. */
-export function runNotifyJs(source, { permission = "default", reg }) {
+/**
+ * Run the served /notify.js against a given registration and permission.
+ *
+ * `clock` is an optional `{ t }` whose `t` is what the script's Date.now()
+ * reads, so a test can move time between load and a later event. The returned
+ * `fire(target, type, event)` dispatches to what the script registered on
+ * `window` or `document`, and `reloads()` counts location.reload() calls.
+ */
+export function runNotifyJs(source, { permission = "default", reg, clock = null }) {
   const el = () => ({ hidden: true, textContent: "", disabled: false, _clicks: [],
     addEventListener(t, f) { if (t === "click") this._clicks.push(f); } });
   const box = el(), msg = el(), btn = el();
   const posted = [];
+  const listeners = { window: {}, document: {} };
+  const on = (where) => (t, f) => { (listeners[where][t] ||= []).push(f); };
+  let reloads = 0;
+  const ClockDate = clock ? class extends Date { static now() { return clock.t; } } : Date;
   const ctx = {
     console: { info() {}, warn() {}, error() {} },
-    setTimeout, clearTimeout, atob, Promise, Error, Date, JSON, Event,
+    setTimeout, clearTimeout, atob, Promise, Error, Date: ClockDate, JSON, Event,
+    addEventListener: on("window"),
     document: { getElementById: (id) => ({ notify: box, "notify-state": msg, "notify-btn": btn }[id]),
-      addEventListener() {}, visibilityState: "visible" },
-    location: { reload() {} },
+      addEventListener: on("document"), visibilityState: "visible" },
+    location: { reload() { reloads++; } },
     fetch: async (u) => { posted.push(u); return { ok: true, status: 200 }; },
     PushManager: function () {},
     Notification: { permission, requestPermission: async () => "granted" },
@@ -95,7 +107,11 @@ export function runNotifyJs(source, { permission = "default", reg }) {
   ctx.window.matchMedia = () => ({ matches: false });
   vm.createContext(ctx);
   vm.runInContext(source, ctx);
-  return { box, msg, btn, posted, click: () => btn._clicks[0]() };
+  return {
+    box, msg, btn, posted, click: () => btn._clicks[0](),
+    fire: (where, type, event = {}) => { for (const f of listeners[where][type] || []) f(event); },
+    reloads: () => reloads,
+  };
 }
 
 /**
