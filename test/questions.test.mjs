@@ -14,7 +14,6 @@ import {
   mayAnswer,
   mayList,
   oldestOpenQuestion,
-  openQuestions,
   putQuestion,
   questionIdFrom,
   questionUrlFor,
@@ -353,7 +352,7 @@ test("THE THREE KINDS IN ONE NAMESPACE STAY OUT OF EACH OTHER'S LISTINGS", async
   assert.deepEqual((await pendingApprovals(kv)).map((a) => a.url), ["https://keeper.bounded.tools/a/cer1"]);
 });
 
-test("openQuestions is only the ones a person could still answer", async () => {
+test("only the questions a person could still answer have status open", async () => {
   const kv = fakeKv();
   await putQuestion(kv, validateQuestion(ASK).value, at(T0), ids("open1"));
   await putQuestion(kv, validateQuestion({ ...ASK, prompt: "old" }).value, at("2026-01-01T00:00:00Z"), ids("closed1"));
@@ -361,8 +360,9 @@ test("openQuestions is only the ones a person could still answer", async () => {
   await answerQuestion(kv, "done1", { value: "yes" }, at("2026-09-01T10:00:00Z"));
 
   const now = Date.parse("2026-09-01T12:00:00Z");
-  assert.deepEqual((await openQuestions(kv, now)).map((q) => q.id), ["open1"]);
-  assert.equal((await questionViews(kv, now)).length, 3, "the rest are still on file, just not open");
+  const views = await questionViews(kv, now);
+  assert.deepEqual(views.filter((q) => q.status === "open").map((q) => q.id), ["open1"]);
+  assert.equal(views.length, 3, "the rest are still on file, just not open");
 });
 
 // ── what the phone shows: still ONE thing (#51, extended by #69) ─────────────

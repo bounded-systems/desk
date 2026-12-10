@@ -350,16 +350,11 @@ export async function questionViews(kv, now = Date.now()) {
   return (await listQuestions(kv)).map((q) => viewOf(q, now));
 }
 
-/** The ones a person could still answer — what the phone has any business raising. */
-export async function openQuestions(kv, now = Date.now()) {
-  return (await questionViews(kv, now)).filter((v) => v.status === "open");
-}
-
 /**
  * The longest-waiting question a person could still answer, or null.
  *
  * What the phone's ONE slot is filled from, and deliberately not
- * `openQuestions()[…]`: that reads every record on file to answer a question
+ * filtering `questionViews()`: that reads every record on file to answer a question
  * about a handful of them, on an endpoint anyone may call (see OPEN_PREFIX).
  * Here the pointer keys are already in ask order, so this is one list plus one
  * read of the record it lands on. It reads a second record only when a pointer
