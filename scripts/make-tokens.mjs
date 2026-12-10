@@ -44,6 +44,8 @@
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 
@@ -166,7 +168,9 @@ export async function resolveDimensions() {
 
 export const OUT = "src/tokens.js";
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Same form on both sides: a raw `file://${argv[1]}` is false for a path with a
+// space or a symlinked directory, and `npm run tokens` then exits 0 having done nothing.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const version = JSON.parse(await readFile(pkgRoot() + "package.json", "utf8")).version;
   const pins = await resolvePins();
   const dims = await resolveDimensions();

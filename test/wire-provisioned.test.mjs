@@ -139,3 +139,34 @@ test("a config that only MENTIONS the keys in prose is still wireable", () => {
   assert.equal(cfg.vars.VAPID_PUBLIC_KEY, "BTestPublicKey");
   assert.equal(cfg.kv_namespaces[0].id, "abc123");
 });
+
+// THE "RUN AS A SCRIPT" GUARD. `import.meta.url === file://${argv[1]}` is false
+// when the path needs percent-encoding (a space) or crosses a symlink, so the
+// script exited 0 having done nothing — which reads as a successful provision.
+test("the script runs, and writes, from a path that needs percent-encoding", async () => {
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "desk wire "));
+  try {
+    const script = path.join(dir, "wire-provisioned.mjs");
+    fs.copyFileSync(new URL("../scripts/wire-provisioned.mjs", import.meta.url), script);
+    const cfg = path.join(dir, "wrangler.jsonc");
+    fs.writeFileSync(cfg, UNWIRED);
+    const r = spawnSync(process.execPath, [script, cfg], {
+      env: { ...process.env, KV_ID: "abc123", VAPID_PUBLIC: "BTestPublicKey", VAPID_SUBJECT: "mailto:desk@bounded.tools" },
+      encoding: "utf8",
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(fs.readFileSync(cfg, "utf8"), /abc123/, "the script exited 0 without wiring anything");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("no generator script guards its main block with a raw file:// comparison", () => {
+  for (const f of ["wire-provisioned", "make-tokens", "make-icons"]) {
+    const src = fs.readFileSync(new URL(`../scripts/${f}.mjs`, import.meta.url), "utf8");
+    assert.doesNotMatch(src, /import\.meta\.url\s*===\s*`file:\/\/\$\{process\.argv\[1\]\}`/, f);
+  }
+});
