@@ -21,6 +21,7 @@ const page = () => renderOverview({
     // What selectOverview actually puts here: `#N`, which only repeats the
     // where-line — the reason renderPrs dropped it.
     section("prs", "prs.bounded.tools", "#434"),
+    section("ci", "github.com/bounded-systems/.github", "3"),
   ],
 }, AT, 60);
 
@@ -36,6 +37,11 @@ const sectionHtml = (html, key) => {
 test("ISSUES KEEP THEIR BOARD SCORE IN THE OVERVIEW'S SLOT", () => {
   const s = sectionHtml(page(), "issues");
   assert.match(s, /<p class="row__score">[^\n]*Board score[^\n]*17\.30<\/p>/);
+});
+
+test("REPO HEALTH KEEPS ITS FINDINGS COUNT IN THE OVERVIEW'S SLOT", () => {
+  const s = sectionHtml(page(), "ci");
+  assert.match(s, /<p class="row__score">[^\n]*Findings[^\n]*3<\/p>/);
 });
 
 test("CLAIMS ROWS ON THE OVERVIEW HAVE NO MARKER, EVEN WITH A STATUS IN THE FEED", () => {

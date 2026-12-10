@@ -764,10 +764,10 @@ function overviewSection(s) {
     </section>`;
   }
 
-  // RAILED ON ALL THREE, including the section whose rows carry no marker. The
-  // public claims feed does not publish a status, so those rows render no marker
-  // at all — and measured on the live page that put their titles at 20px while
-  // the issues and prs titles sat at 90px, a 70px discontinuity down a page
+  // RAILED ON EVERY SECTION, including those whose rows carry no marker (claims
+  // and PRs, by their null `markerLabel`). When only claims lacked a marker,
+  // measured on the live page that put their titles at 20px while the issues
+  // and prs titles sat at 90px, a 70px discontinuity down a page
   // built to be read in one pass. The board reserves the track; the row still
   // emits nothing into it.
   const body = s.items.length
