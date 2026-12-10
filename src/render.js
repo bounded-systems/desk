@@ -906,13 +906,6 @@ function overviewSection(s, now) {
 }
 
 /**
- * The front door — desk.bounded.tools.
- *
- * Three questions on one page, each answered by the host that owns it and
- * summarised here. The desk's own job is no longer to BE one of the lists; it is
- * to say how much of each there is and hand the reader to the right one.
- */
-/**
  * The notification opt-in, on the overview page only (#766).
  *
  * WHY A BUTTON AND NOT AN AUTOMATIC PROMPT. `Notification.requestPermission()`
@@ -947,6 +940,13 @@ function notifyOptIn() {
       <script src="/notify.js"></script>`;
 }
 
+/**
+ * The front door — desk.bounded.tools.
+ *
+ * Three questions on one page, each answered by the host that owns it and
+ * summarised here. The desk's own job is no longer to BE one of the lists; it is
+ * to say how much of each there is and hand the reader to the right one.
+ */
 export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60, origin = null) {
   const description =
     "The whole desk at a glance: what is open, what is claimed, and what is worth picking up next — each summarised from the feed its own host serves.";

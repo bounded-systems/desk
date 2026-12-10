@@ -192,16 +192,6 @@ export function selectClaims(feed) {
 }
 
 /**
- * Reduce the PR feed to the list prs.bounded.tools renders (#480/#713).
- *
- * No ranking and no limit: the feed lists changes awaiting a check, the board
- * does not rank them, and inventing an order beyond "newest first per repo"
- * would be inventing a ranking. The upstream filter already reduced the feed
- * to OPEN PRs in public repos; this guard exists so a misconfigured URL —
- * the desk feed above all, whose rows this page must never present as PRs —
- * fails closed rather than rendering the wrong feed.
- */
-/**
  * The claim-compliance states a PR row can be in, from the `pr-claim` gate
  * (`.github-private`#723) as published by `front-desk-feed`#7.
  *
@@ -218,6 +208,16 @@ export function selectClaims(feed) {
  */
 export const CLAIM_STATES = ["compliant", "non_compliant", "not_measured", "pending", "unknown"];
 
+/**
+ * Reduce the PR feed to the list prs.bounded.tools renders (#480/#713).
+ *
+ * No ranking and no limit: the feed lists changes awaiting a check, the board
+ * does not rank them, and inventing an order beyond "newest first per repo"
+ * would be inventing a ranking. The upstream filter already reduced the feed
+ * to OPEN PRs in public repos; this guard exists so a misconfigured URL —
+ * the desk feed above all, whose rows this page must never present as PRs —
+ * fails closed rather than rendering the wrong feed.
+ */
 export function selectPrs(feed) {
   requireBoardFeed(
     feed,
