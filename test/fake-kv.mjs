@@ -19,18 +19,30 @@
 // IT DOES NOT EXPIRE. Neither fake ever has. Every claim about a TTL here is a
 // clock-argument test plus a captured put options bag; "KV will drop it" is not
 // an assertion this harness can make.
+//
+// BUT IT LISTS `expiration`, since desk#119's follow-up: the real list() reports
+// a key's expiry when it has one, and stampUntimed reads exactly that to find
+// the records written before subscriptions had a TTL. A put without a TTL
+// clears it, as the real put does.
 /** A KV stand-in with the two behaviours that matter: list() pages, and reads are counted. */
 export function fakeKv(pageSize = 1000) {
   const map = new Map();
   const meta = new Map();
+  const expiry = new Map();
   const counts = { get: 0, list: 0, put: 0, delete: 0 };
   return {
     map,
     meta,
     counts,
-    async put(k, v, opts = {}) { counts.put++; map.set(k, v); if (opts.metadata === undefined) meta.delete(k); else meta.set(k, opts.metadata); },
+    expiry,
+    async put(k, v, opts = {}) {
+      counts.put++;
+      map.set(k, v);
+      if (opts.metadata === undefined) meta.delete(k); else meta.set(k, opts.metadata);
+      if (opts.expirationTtl) expiry.set(k, Math.floor(Date.now() / 1000) + opts.expirationTtl); else expiry.delete(k);
+    },
     async get(k) { counts.get++; return map.has(k) ? map.get(k) : null; },
-    async delete(k) { counts.delete++; map.delete(k); meta.delete(k); },
+    async delete(k) { counts.delete++; map.delete(k); meta.delete(k); expiry.delete(k); },
     async list({ prefix = "", cursor } = {}) {
       counts.list++;
       const all = [...map.keys()].filter((k) => k.startsWith(prefix)).sort();
@@ -38,7 +50,11 @@ export function fakeKv(pageSize = 1000) {
       const slice = all.slice(start, start + pageSize);
       const end = start + slice.length;
       return {
-        keys: slice.map((name) => (meta.has(name) ? { name, metadata: meta.get(name) } : { name })),
+        keys: slice.map((name) => ({
+          name,
+          ...(meta.has(name) ? { metadata: meta.get(name) } : {}),
+          ...(expiry.has(name) ? { expiration: expiry.get(name) } : {}),
+        })),
         list_complete: end >= all.length,
         cursor: String(end),
       };

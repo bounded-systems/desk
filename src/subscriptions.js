@@ -156,6 +156,40 @@ export async function listSubscriptions(kv) {
   return out;
 }
 
+/**
+ * Give a TTL to every record stored before records had one (#75's TTL, #119).
+ *
+ * putSubscription has set a TTL since #119, but a record written before it has
+ * none, and the fan-out renews only what a push service accepted. So the very
+ * records the TTL exists for (refused by the push-service list, or answered
+ * "failed" or "retry" for ever) were the ones that never got one. This stamps
+ * each such record once, body unchanged, after which KV lists it with an
+ * `expiration` and it is never touched here again. Returns how many it stamped.
+ */
+export async function stampUntimed(kv) {
+  let stamped = 0;
+  let cursor;
+  do {
+    const page = await kv.list({ prefix: "sub:", cursor });
+    for (const { name, expiration } of page.keys) {
+      if (expiration) continue;
+      // Per key: a write KV refuses (e.g. a concurrent /subscribe or fan-out
+      // inside its one-write-a-second limit) skips this key until the next
+      // fan-out, and does not hold up every key after it.
+      try {
+        const raw = await kv.get(name);
+        if (!raw) continue;
+        await kv.put(name, raw, { expirationTtl: SUBSCRIPTION_TTL_SECONDS });
+        stamped++;
+      } catch {
+        /* retried on the next fan-out */
+      }
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return stamped;
+}
+
 export async function deleteSubscription(kv, key) {
   await kv.delete(key);
 }

@@ -6,7 +6,7 @@
 // codebase that can empty the store and it is guarded by `outcome === "gone"`.
 
 import { authorizationsByAudience, audienceFor, sendPush } from "./push.js";
-import { deleteSubscription, isPushServiceEndpoint, listSubscriptions, putSubscription } from "./subscriptions.js";
+import { deleteSubscription, isPushServiceEndpoint, listSubscriptions, putSubscription, stampUntimed } from "./subscriptions.js";
 
 /**
  * Notify every subscribed device.
@@ -17,6 +17,14 @@ import { deleteSubscription, isPushServiceEndpoint, listSubscriptions, putSubscr
  * way (`.github-private`#809): an empty denominator is not a clean result.
  */
 export async function notifyAll(kv, vapid, fetchImpl = fetch) {
+  // Records from before the TTL get one now, once (#119). A failed stamp is
+  // not a failed fan-out, for the same reason a failed renewal is not: the
+  // next fan-out tries again, and no device should go unpushed over it.
+  try {
+    await stampUntimed(kv);
+  } catch {
+    /* stamping only; see above */
+  }
   const stored = await listSubscriptions(kv);
   if (stored.length === 0) return { total: 0, sent: 0, pruned: 0, retry: 0, failed: 0, refused: 0 };
 
