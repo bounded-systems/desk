@@ -57,8 +57,12 @@ jobs:
     steps:
       - name: Refuse to deploy from any ref but main
         if: github.ref != 'refs/heads/main'
+        # Through env, not interpolated into the script: a ref name may contain
+        # $(...) or backticks, and this job holds write tokens.
+        env:
+          REF: ${{ github.ref }}
         run: |
-          echo "::error::desk deploys only from refs/heads/main (got ${{ github.ref }})"
+          echo "::error::desk deploys only from refs/heads/main (got $REF)"
           exit 1
 
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.0
