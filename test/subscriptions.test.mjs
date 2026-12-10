@@ -8,6 +8,7 @@ import {
   putSubscription,
   listSubscriptions,
   deleteSubscription,
+  SUBSCRIPTION_TTL_SECONDS,
 } from "../src/subscriptions.js";
 import { fakeKv } from "./fake-kv.mjs";
 
@@ -30,6 +31,23 @@ test("the same device subscribing twice is one record", async () => {
   await putSubscription(kv, SUB);
   await putSubscription(kv, SUB);
   assert.equal((await listSubscriptions(kv)).length, 1);
+});
+
+// #75 proposal 2. fake-kv does not expire, so this pins the options bag every
+// write carries: each store, including a repeat from the same device, sets the
+// TTL afresh, which is what renews a device that keeps opening the board.
+test("EVERY STORE CARRIES A TTL, and storing again renews it — the store no longer only grows (#75)", async () => {
+  const kv = fakeKv();
+  const seen = [];
+  const spy = { ...kv, put: async (k, v, o) => { seen.push({ k, o }); return kv.put(k, v, o); } };
+  await putSubscription(spy, SUB);
+  await putSubscription(spy, SUB);
+  await putSubscription(spy, { ...SUB, endpoint: "https://fcm.googleapis.com/fcm/send/device-two" });
+  assert.equal(seen.length, 3);
+  for (const { o } of seen) assert.equal(o?.expirationTtl, SUBSCRIPTION_TTL_SECONDS);
+  assert.equal(seen[0].k, seen[1].k, "the repeat is the same record, rewritten with a fresh TTL");
+  assert.equal(SUBSCRIPTION_TTL_SECONDS, 90 * 24 * 60 * 60);
+  assert.ok(SUBSCRIPTION_TTL_SECONDS >= 60, "KV refuses an expirationTtl under 60 seconds");
 });
 
 test("a subscription without keys is refused", () => {

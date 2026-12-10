@@ -143,6 +143,14 @@ const vh = (s) => `<span class="visually-hidden">${esc(s)}</span>`;
  * The `·` is decoration and is hidden from assistive tech; the noun differs per
  * page ("issue", "pull request") and is passed in rather than guessed.
  *
+ * EVERY HIDDEN `·` IS REPLACED BY A LITERAL COMMA IN THE NAME (#114). Hiding
+ * the separator took the only boundary with it: between two runs of plain inline
+ * text the name read "pull request 28unknown", and "prxissue 434" wherever the
+ * engine did not insert a space of its own — the same hoped-for boundary the
+ * `— ` exists to avoid. The comma is the part that is guaranteed: the spaces
+ * around it may be trimmed or supplied by the engine, so the name is
+ * "Title — prx, issue 434, unknown" give or take a space beside each comma.
+ *
  * `marker` is null on the claims page (#10) and the slot is then omitted
  * entirely rather than rendered empty. The slot means "the board's numeric
  * rank" on issues.bounded.tools, so filling it with anything else — as the
@@ -169,11 +177,24 @@ const row = ({ marker, markerLabel = "", title, url, repo, number, noun, suffix 
           <span class="row__where">${vh(" — ")}${esc(shortRepo(repo))}${
             number == null
               ? ""
-              : `<span aria-hidden="true"> · </span>${vh(noun + " ")}${esc(number)}`
-          }${suffix ? `<span aria-hidden="true"> · </span>${esc(suffix)}` : ""}</span>
+              : `<span aria-hidden="true"> · </span>${vh(", " + noun + " ")}${esc(number)}`
+          }${suffix ? `<span aria-hidden="true"> · </span>${vh(", ")}${esc(suffix)}` : ""}</span>
         </a>
       </li>`;
 };
+
+/**
+ * A heading for the rows on a single-host page, for assistive technology only.
+ *
+ * Those three pages were an `<h1>` and then nothing: the lede, the stamp, the
+ * tiles and up to seventy rows followed with no second heading, so heading
+ * navigation — the first thing a screen-reader user tries — had one stop, at the
+ * top. This is the second stop, immediately before the rows or the line that
+ * says there are none. It is visually hidden because the sighted page already
+ * shows where the list begins; the overview needs none, its sections each carry
+ * a visible `<h2>`.
+ */
+const listHeading = (text) => `<h2 class="visually-hidden">${esc(text)}</h2>`;
 
 /**
  * The rows, as a list.
@@ -461,7 +482,14 @@ ${body}
 `;
 }
 
-/** The shared footer line: every page says where the other three are. */
+/**
+ * The shared footer line: every page says where the other three are.
+ *
+ * It is a `<nav>` so there is a landmark to jump to. The `<footer>` it sits in
+ * is inside `<main>`, where a footer is NOT a contentinfo landmark, so without
+ * this the only way to the other three hosts was to read past every row. `<nav>`
+ * is a plain block with no margin, padding or border, so nothing moves on screen.
+ */
 function elsewhere(self) {
   const links = [
     ["desk", "https://desk.bounded.tools", "everything at a glance"],
@@ -469,9 +497,9 @@ function elsewhere(self) {
     ["claims", "https://claims.bounded.tools", "what is already taken"],
     ["prs", "https://prs.bounded.tools", "what is awaiting a check"],
   ].filter(([k]) => k !== self);
-  return `<p class="muted">Also: ${links
+  return `<nav aria-label="Other boards"><p class="muted">Also: ${links
     .map(([k, href, what]) => `<a href="${href}">${esc(k)}.bounded.tools</a> — ${esc(what)}`)
-    .join("; ")}.</p>`;
+    .join("; ")}.</p></nav>`;
 }
 
 // ── issues.bounded.tools ─────────────────────────────────────────────────────
@@ -541,6 +569,7 @@ export function renderIssues(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
     <p class="lede">${esc(description)}</p>
       ${stamp(d.generated_at, now, edgeTtlSeconds)}
       ${issueTiles(d)}
+      ${listHeading("Claimable issues")}
       ${issueRows(d)}
       <footer>${issuesHeldBack(d)}<p class="muted">Work already spoken for is not listed here — it lives at <a href="https://claims.bounded.tools">claims.bounded.tools</a>.</p>${elsewhere("issues")}</footer>`,
     "",
@@ -579,6 +608,7 @@ export function renderClaims(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
         ${tile(d.count, "claimed")}
         ${tile((d.withheld || {}).finished ?? 0, "finished, still labelled")}
       </div>
+      ${listHeading("Claimed work")}
       ${list}
       <footer>${held}<p class="muted">This page says <em>that</em> a row is claimed, never <em>by whom</em>: the public feed
         does not carry assignees, on purpose — it publishes the board's ranking, not a roster of who is
@@ -667,6 +697,7 @@ export function renderPrs(d, now = Date.now(), edgeTtlSeconds = 60, origin = nul
         ${tile(c.not_measured, "not gated")}
         ${tile(c.unknown, "unknown")}
       </div>
+      ${listHeading("Open pull requests")}
       ${list}
       <footer><p class="muted">Every PR should name an issue that carries a live claim, and
         <code>pr-claim</code> checks it on each pull request. <strong>No live claim</strong> means the
@@ -731,7 +762,30 @@ function ciSummary(s) {
   return `<p class="muted">${esc(t.caller.present)} of ${esc(rows)} public repos call the standard: ${esc(t.standard_run.green)} green, ${esc(t.standard_run.red)} red. ${esc(t.caller.absent)} do not call it.${dark}${gaps}${selftest}</p>`;
 }
 
-function overviewSection(s) {
+/**
+ * Repo health's own age line. The snapshot is daily, so it is dated here and
+ * judged against a daily cadence, not folded into the page stamp, which is
+ * judged against the hourly lane (see selectOverview). The daily cron is
+ * dropped and delayed like every other schedule here, so one missed run plus a
+ * late next one already passes 48 hours while the lane is alive. 72 hours is two
+ * missed runs in a row: the point at which "late" has become "stopped".
+ */
+const CI_STALE_AFTER_HOURS = 72;
+function ciStamp(s, now) {
+  if (!s.generated_at || Number.isNaN(Date.parse(s.generated_at))) return "";
+  const when = esc(s.generated_at);
+  const age = esc(humanAge(now - Date.parse(s.generated_at)));
+  if (hoursSince(s.generated_at, now) > CI_STALE_AFTER_HOURS) {
+    return `<div class="stamp stamp--stale" data-ci-freshness="stale">
+        <strong>This snapshot is old.</strong> Measured at <span class="mono">${when}</span>,
+        ${age} ago — more than ${CI_STALE_AFTER_HOURS} hours. It is measured daily, so this means the
+        measurement stopped. Treat what follows as history.
+      </div>`;
+  }
+  return `<p class="muted" data-ci-freshness="fresh">Measured at <span class="mono">${when}</span>, ${age} ago.</p>`;
+}
+
+function overviewSection(s, now) {
   const copy = SECTION_COPY[s.key] || { title: s.key, label: "", blurb: "", markerLabel: "", noun: "item" };
   // A section with no host of its own links wherever its feed lives (repo
   // health links to the snapshot itself until a `ci.` host exists).
@@ -800,6 +854,7 @@ function overviewSection(s) {
   return `<section class="sec" id="${esc(s.key)}" aria-labelledby="${esc(s.key)}-h">
       ${heading}
       <p class="muted">${esc(copy.blurb)}</p>
+      ${s.key === "ci" ? ciStamp(s, now) : ""}
       ${s.key === "ci" ? ciSummary(s) : ""}
       ${body}
       ${more}
@@ -860,10 +915,10 @@ export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60, origin 
         now,
         edgeTtlSeconds,
         "Oldest feed",
-        ` This is the <strong>oldest</strong> of the feeds below — the only age true of all of them.`,
+        ` This is the <strong>oldest</strong> of the issues, claims and PRs sections below — the only age true of all of them. Repo health is measured daily and states its own age.`,
       )
-    : `<div class="stamp stamp--stale"><strong>No section could be dated.</strong> Nothing below is
-        vouched for by a stamp, which means no feed answered — not that there is nothing to show.</div>`;
+    : `<div class="stamp stamp--stale"><strong>No board feed could be dated.</strong> The issues, claims
+        and PRs below carry no stamp, which means their feeds did not answer — not that there is nothing to show.</div>`;
 
   const incomplete = d.ok
     ? ""
@@ -879,7 +934,7 @@ export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60, origin 
     <p class="lede">${esc(description)}</p>
       ${head}
       ${incomplete}
-      ${d.sections.map(overviewSection).join("\n")}
+      ${d.sections.map((s) => overviewSection(s, now)).join("\n")}
       ${notifyOptIn()}
       <footer><p class="muted">Each host answers exactly one question, reads the feed live on every
         request, and fails closed rather than showing an empty list it cannot vouch for.</p></footer>`,
