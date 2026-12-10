@@ -17,6 +17,9 @@
  *   VAPID_SUBJECT  the mailto:/https: contact a push service can reach
  */
 
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
 export function wire(source, { kvId, vapidPublic, vapidSubject }) {
   const lines = source.split("\n");
 
@@ -74,7 +77,10 @@ export function wire(source, { kvId, vapidPublic, vapidSubject }) {
   return lines.join("\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// import.meta.url is percent-encoded and realpath-resolved, so compare against
+// the same form of argv[1]; a raw `file://${argv[1]}` is false for a path with a
+// space or a symlinked directory, and the script then exits 0 having done nothing.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const fs = await import("node:fs");
   const path = process.argv[2];
   if (!path) throw new Error("usage: wire-provisioned.mjs <wrangler.jsonc>");
