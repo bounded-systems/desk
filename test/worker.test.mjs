@@ -1307,6 +1307,37 @@ test("THE ANSWER ROUTE REFUSES, names desk#65, and stores nothing", async () => 
   assert.equal(after.status, "open");
 });
 
+test("a cookie-gated POST from a sibling subdomain is refused before anything else", async () => {
+  // SameSite=Strict is per SITE, and keeper./issues./claims. are the same site as
+  // desk., so a text/plain "simple" POST from script there carries the session
+  // cookie with no preflight. The browser still states where it came from.
+  const env = await vapidEnv();
+  stubOidcAndPush();
+  const body = await (await ask(ASK, env, "desk.bounded.tools", await ISS.mint())).json();
+  const send = (path, headers) =>
+    worker.fetch(new Request(`https://desk.bounded.tools${path}`, {
+      method: "POST", headers: { "content-type": "text/plain", ...headers }, body: JSON.stringify({ value: "yes" }),
+    }), env);
+
+  for (const path of [`/human/${body.id}/answer`, "/login/revoke", "/login/logout"]) {
+    for (const headers of [
+      { origin: "https://keeper.bounded.tools" },
+      { "sec-fetch-site": "same-site" },
+      { "sec-fetch-site": "cross-site" },
+    ]) {
+      const res = await send(path, headers);
+      assert.equal(res.status, 403, `${path} ${JSON.stringify(headers)}`);
+      assert.match((await res.json()).error, /origin/i);
+      assert.ok(!res.headers.getSetCookie().length, `${path} must not touch the cookie`);
+    }
+  }
+  // Our own page, and a non-browser caller that sends neither header, still get
+  // through to the door's own answer.
+  assert.equal((await send("/login/logout", { origin: "https://desk.bounded.tools" })).status, 200);
+  assert.equal((await send("/login/logout", { "sec-fetch-site": "same-origin" })).status, 200);
+  assert.equal((await send("/login/logout", {})).status, 200);
+});
+
 test("the card offers no control it cannot honour", async () => {
   const env = await vapidEnv();
   await seedQuestion(env, { id: "q1", prompt: "a question" });
