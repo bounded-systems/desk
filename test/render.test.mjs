@@ -119,6 +119,23 @@ test("the bands do not overlap — exactly one applies at any age", () => {
   }
 });
 
+// A stamp ahead of the clock gives a NEGATIVE age, which is neither behind nor
+// stale — so a far-future generated_at (clock skew, a bad feed) read as fresh
+// indefinitely, on the page whose whole job is to say when it is not.
+test("a generated_at in the future is not fresh", () => {
+  const farFuture = Date.parse("2026-08-25T12:00:00Z") - 3 * 36e5; // stamp is 3h ahead of now
+  const html = renderIssues(board(), farFuture, 60);
+  assert.notEqual(banner(html), "", "a future stamp must not render the plain fresh band");
+  assert.match(html, /data-freshness="future"/);
+  assert.match(html, /in the future/);
+  assert.doesNotMatch(html, /less than a minute ago/);
+});
+
+test("a few minutes of clock skew still reads fresh", () => {
+  const skewed = Date.parse("2026-08-25T12:00:00Z") - 2 * 60000; // stamp 2m ahead of now
+  assert.equal(banner(renderIssues(board(), skewed, 60)), "");
+});
+
 test("reports everything held back", () => {
   const html = renderIssues(board(), AT, 60);
   assert.match(html, /3 pull request\(s\)/);
