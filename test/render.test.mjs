@@ -158,10 +158,17 @@ test("the unavailable page is not the empty-board page", () => {
 
 test("escapes feed-supplied text", () => {
   const html = renderIssues(board({
-    items: [{ repo: "r", number: 1, title: '<script>x</script>', url: 'https://e/"1', score: 1, labels: [] }],
+    items: [{ repo: "r<b>", number: '1<i>', title: '<script>x</script>', url: 'https://e/"1', score: 1, labels: [] }],
   }), AT, 60);
   assert.doesNotMatch(html, /<script>x<\/script>/);
   assert.match(html, /&lt;script&gt;/);
+  // The ATTRIBUTE context, which the title assertions above never touch: the
+  // quote must leave as &quot; inside the href, not close it.
+  assert.ok(html.includes('href="https://e/&quot;1"'), "the url is escaped inside the href");
+  assert.ok(!html.includes('https://e/"1'), "a raw quote after the url would end the attribute early");
+  assert.ok(!html.includes("<b>") && !html.includes("<i>"), "repo and number are escaped");
+  assert.match(html, /r&lt;b&gt;/);
+  assert.match(html, /1&lt;i&gt;/);
 });
 
 // ── the issue queue references neither PRs nor claims (#480/#713, #7) ────────
@@ -507,11 +514,14 @@ test("a repo-health section with no readable stamp prints no age", () => {
 test("the overview escapes feed-supplied text", () => {
   const html = renderOverview(overview({
     sections: [section("issues", "issues.bounded.tools", {
-      items: [{ repo: "r", number: 1, title: "<script>x</script>", url: 'https://e/"1', note: "n" }],
+      items: [{ repo: "r<b>", number: "1<i>", title: "<script>x</script>", url: 'https://e/"1', note: "n" }],
     })],
   }), AT, 60);
   assert.doesNotMatch(html, /<script>x<\/script>/);
   assert.match(html, /&lt;script&gt;/);
+  assert.ok(html.includes('href="https://e/&quot;1"'), "the url is escaped inside the href");
+  assert.ok(!html.includes('https://e/"1'), "a raw quote after the url would end the attribute early");
+  assert.ok(!html.includes("<b>") && !html.includes("<i>"), "repo and number are escaped");
 });
 
 // ── every page says where the other three are ────────────────────────────────
