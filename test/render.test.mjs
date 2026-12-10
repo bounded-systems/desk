@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  renderIssues, renderClaims, renderPrs, renderOverview, renderUnavailable,
+  renderIssues, renderClaims, renderPrs, renderOverview, renderUnavailable, renderQueue,
 } from "../src/render.js";
 import { selectPrs } from "../src/select.js";
 import { readFile } from "node:fs/promises";
@@ -169,6 +169,27 @@ test("escapes feed-supplied text", () => {
   assert.ok(!html.includes("<b>") && !html.includes("<i>"), "repo and number are escaped");
   assert.match(html, /r&lt;b&gt;/);
   assert.match(html, /1&lt;i&gt;/);
+});
+
+// esc() stops attribute breakout but not the SCHEME: a javascript:, data: or
+// protocol-relative url from a bad feed used to become a live href.
+test("a feed url that is not https never becomes a link", () => {
+  for (const bad of ["javascript:alert(1)", "data:text/html,x", "//evil.example/x", "http://e/1", "  javascript:alert(1)"]) {
+    const html = renderIssues(board({
+      items: [{ repo: "r", number: 1, title: "t", url: bad, score: 1, labels: [] }],
+    }), AT, 60);
+    assert.doesNotMatch(html, /<a class="row__link"/, `${bad} must not be linked`);
+    assert.match(html, /<span class="row__title">t<\/span>/, "the row is still shown, as text");
+  }
+  const ok = renderIssues(board(), AT, 60);
+  assert.match(ok, /<a class="row__link" href="https:\/\/e\/1">/);
+});
+
+test("the approval queue does not link a non-https url", () => {
+  const html = renderQueue({ kind: "queue", approvals: [{ title: "a", body: "b", at: "t", url: "javascript:alert(1)" }] });
+  assert.doesNotMatch(html, /href="javascript:/);
+  const ok = renderQueue({ kind: "queue", approvals: [{ title: "a", body: "b", at: "t", url: "https://k.example/x" }] });
+  assert.match(ok, /href="https:\/\/k\.example\/x"/);
 });
 
 // ── the issue queue references neither PRs nor claims (#480/#713, #7) ────────

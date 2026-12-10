@@ -56,6 +56,21 @@ const FUTURE_SKEW_MS = 5 * 60000;
 const esc = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+/**
+ * A feed-supplied url is linkable only if it is https. esc() stops an attribute
+ * breaking out but says nothing of the scheme, so a javascript:, data: or
+ * protocol-relative url from a bad feed would otherwise become a live href.
+ * Returns the url, or null for the caller to render as text.
+ */
+function safeUrl(u) {
+  if (typeof u !== "string") return null;
+  try {
+    return new URL(u).protocol === "https:" && u === u.trim() ? u : null;
+  } catch {
+    return null;
+  }
+}
+
 /** "44 minutes", "3 hours", "2 days" — the largest unit that is still honest. */
 function humanAge(ms) {
   const min = Math.floor(ms / 60000);
@@ -176,10 +191,16 @@ const vh = (s) => `<span class="visually-hidden">${esc(s)}</span>`;
 const row = ({ marker, markerLabel = "", title, url, repo, number, noun, suffix = "" }) => {
   const c = compress(title);
   const routine = c.kind !== "plain";
+  const href = safeUrl(url);
+  // A url that fails safeUrl keeps its row, as text: dropping the row would hide
+  // work, linking it would hand a bad feed a live href.
+  const [open, close] = href
+    ? [`<a class="row__link" href="${esc(href)}">`, "</a>"]
+    : [`<span class="row__link">`, "</span>"];
   return `<li class="row${routine ? " row--routine" : ""}">${
     marker == null ? "" : `\n        <p class="row__score">${vh(markerLabel + " ")}${esc(marker)}</p>`
   }
-        <a class="row__link" href="${esc(url)}">
+        ${open}
           <span class="row__title">${
             routine
               ? `<span class="row__subject">${esc(c.subject)}</span> <span class="row__delta">${esc(c.delta)}</span>`
@@ -190,7 +211,7 @@ const row = ({ marker, markerLabel = "", title, url, repo, number, noun, suffix 
               ? ""
               : `<span aria-hidden="true"> · </span>${vh(", " + noun + " ")}${esc(number)}`
           }${suffix ? `<span aria-hidden="true"> · </span>${vh(", ")}${esc(suffix)}` : ""}</span>
-        </a>
+        ${close}
       </li>`;
 };
 
@@ -1169,7 +1190,7 @@ export function renderQueue(payload) {
         <h2 class="q__prompt">${esc(a.title ?? "An approval")}</h2>
         <p>${esc(a.body ?? "")}</p>
         <p class="muted">Raised <span class="mono">${esc(a.at ?? "at an unrecorded time")}</span> ·
-          <a href="${esc(a.url)}">${esc(a.url)}</a></p>
+          ${safeUrl(a.url) ? `<a href="${esc(a.url)}">${esc(a.url)}</a>` : esc(a.url ?? "")}</p>
       </section>`).join("\n")
           : `<div class="stamp"><strong>Nothing is waiting.</strong> This is empty, not unreadable —
         no approval ceremony is open. Windows are short, so an approval you were told about may
