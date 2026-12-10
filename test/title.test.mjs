@@ -126,3 +126,18 @@ test("anything unrecognised is returned untouched", () => {
     assert.equal(c.subject, s);
   }
 });
+
+test("an all-digit version is a version, not a SHA", () => {
+  // Calver and build numbers are all digits, and every digit is a hex digit.
+  // Sliced to seven, `20240101 → 20240102` reads `2024010 → 2024010`: the row
+  // says nothing changed. An abbreviated SHA with no a-f letter in it is the
+  // rarer case, and leaving one whole costs width, never meaning.
+  assert.equal(compress("chore(deps): bump x from 20240101 to 20240102").delta, "20240101 → 20240102");
+  assert.equal(compress("chore(deps): bump x from 1234567 to 1234568").delta, "1234567 → 1234568");
+  // A full object name is 40 hex whatever its letters; an abbreviation with a
+  // letter in it is still shortened.
+  assert.equal(
+    compress("chore(deps): bump x from 1234567890123456789012345678901234567890 to deadbeefcafe").delta,
+    "1234567 → deadbee",
+  );
+});
