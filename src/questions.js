@@ -476,7 +476,7 @@ export async function mayList(request, env) {
  * NOTE the seam: this function stores an answer, it does not decide who may
  * give one. `mayAnswer` is that decision, and it refuses.
  */
-export async function answerQuestion(kv, id, answer, now = Date.now) {
+export async function answerQuestion(kv, id, answer, now = Date.now, by = null) {
   if (!kv) return { ok: false, status: 503, error: "no question store is configured on this deployment" };
   const rec = await getQuestion(kv, id);
   if (!rec) return { ok: false, status: 404, error: "no such question" };
@@ -496,7 +496,13 @@ export async function answerQuestion(kv, id, answer, now = Date.now) {
     ...rec,
     // The rung is written by this file, not taken from the caller. A body that
     // claims a higher one changes nothing about what the record says.
-    answer: { value, at: new Date(now()).toISOString(), rung: ANSWER_RUNG },
+    //
+    // `by` is the desk credential the session was admitted as, passed by the
+    // caller from the session and never read from the body. It stays in the
+    // record, for audit and for finding what a later-revoked credential
+    // answered, and `viewOf` does not return it: a question is readable at its
+    // own address without a login.
+    answer: { value, at: new Date(now()).toISOString(), rung: ANSWER_RUNG, ...(by ? { by } : {}) },
   };
   await kv.put(PREFIX + rec.id, JSON.stringify(stored), { expirationTtl: QUESTION_TTL_SECONDS });
   // An answered question is no longer askable, so it leaves the candidate set

@@ -1124,7 +1124,7 @@ export async function handleAnswer(request, env, id) {
   } catch {
     return no(400, "body is not JSON");
   }
-  const done = await answerQuestion(env.SUBSCRIPTIONS, id, parsed);
+  const done = await answerQuestion(env.SUBSCRIPTIONS, id, parsed, Date.now, may.credential.credentialId);
   if (!done.ok) return no(done.status, done.error);
   return json(done.value, 200, 0);
 }
