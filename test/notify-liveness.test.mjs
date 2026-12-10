@@ -40,3 +40,13 @@ test("returning to a stale page still reloads on visibilitychange, and a fresh o
   ui.fire("document", "visibilitychange");
   assert.equal(ui.reloads(), 1);
 });
+
+test("one stale restore that fires both visibilitychange and pageshow reloads once, not twice", async () => {
+  // Chrome makes the page visible before it fires pageshow, so both triggers run.
+  const clock = { t: 1_000_000 };
+  const ui = runNotifyJs(await notifyJs(), { permission: "default", reg: bornInstalling(), clock });
+  clock.t += 90_000;
+  ui.fire("document", "visibilitychange");
+  ui.fire("window", "pageshow", { persisted: true });
+  assert.equal(ui.reloads(), 1);
+});
