@@ -35,18 +35,36 @@ function findChromium(chromium) {
 }
 
 /**
- * `{ browser }` or `{ skip: "why" }`. Never throws — a missing browser is a
- * reason to say so, not a failure of the thing under test.
+ * A missing browser, said the way the caller asked for.
+ *
+ * WHERE THE SUITE IS A GATE, A SKIP IS A FAILURE (#61). On a laptop with no
+ * Chromium, skipping loudly is right: the suite cannot measure, and says so.
+ * In the `layout` workflow the browser is installed one step earlier, so its
+ * absence means that step broke — and a skip there would print a clean summary
+ * over a gate that measured nothing, which is `.github`#789 again. The workflow
+ * sets LAYOUT_REQUIRE_BROWSER=1, and then the reason is thrown instead.
+ */
+function unavailable(why) {
+  if (process.env.LAYOUT_REQUIRE_BROWSER === "1") {
+    throw new Error(`layout suite cannot run, and LAYOUT_REQUIRE_BROWSER=1 forbids a skip: ${why}`);
+  }
+  return { skip: why };
+}
+
+/**
+ * `{ browser }` or `{ skip: "why" }`. Does not throw for a missing browser —
+ * that is a reason to say so, not a failure of the thing under test — unless
+ * LAYOUT_REQUIRE_BROWSER=1 says this run is a gate (see `unavailable`).
  */
 export async function launch() {
   let chromium;
   try {
     ({ chromium } = await import("playwright"));
   } catch {
-    return { skip: "playwright is not installed — `npm i` then `npx playwright install chromium`" };
+    return unavailable("playwright is not installed — `npm i` then `npx playwright install chromium`");
   }
   const executablePath = findChromium(chromium);
-  if (!executablePath) return { skip: "no Chromium on this machine — `npx playwright install chromium`" };
+  if (!executablePath) return unavailable("no Chromium on this machine — `npx playwright install chromium`");
   const browser = await chromium.launch({
     executablePath,
     // --no-sandbox because these run as root in a container; the TLS cap is what
