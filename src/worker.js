@@ -55,6 +55,7 @@ import { importVapidKey } from "./push.js";
 import { verifyNotifyCaller } from "./oidc.js";
 import { AVATAR_SVG, ICON_PNGS, iconBytes } from "./icons.js";
 import { FOREST } from "./tokens.js";
+import { CSP_REPORT_DIRECTIVES, CSP_REPORT_PATH, REPORTING_ENDPOINTS, handleCspReport } from "./csp-report.js";
 import { validateApproval, putApproval, pending, pendingApprovals, ceremonyIdFrom } from "./pending.js";
 import {
   activate,
@@ -537,11 +538,17 @@ const EDGE_TTL = 60;
 // registration talk to this origin; the push SUBSCRIPTION endpoint lives at the
 // browser's push service, which is reached by the service worker rather than by
 // page script and so needs no grant here.
+//
+// Both end in the report directives (#79): each host sends its violations to
+// its own /csp-report, which logs a summary line and stores nothing. See
+// src/csp-report.js for why that is the only place they go.
 const CSP_STATIC =
-  "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; " +
+  CSP_REPORT_DIRECTIVES;
 const CSP_APP =
   "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; " +
-  "connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'";
+  "connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; " +
+  CSP_REPORT_DIRECTIVES;
 
 const html = (body, status, ttl, surface = null) =>
   new Response(body, {
@@ -1108,6 +1115,13 @@ const router = {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // CSP violation reports (#79). On EVERY host, unlike the writes below,
+    // because every host's pages carry a policy that reports here. It stores
+    // nothing: see src/csp-report.js.
+    if (url.pathname === CSP_REPORT_PATH && request.method === "POST") {
+      return await handleCspReport(request, url.hostname);
+    }
+
     // ── the one write this Worker accepts (#37) ─────────────────────────────
     //
     // Ahead of the method gate below, because that gate is otherwise correct:
@@ -1437,6 +1451,10 @@ export default {
     // Copy rather than mutate: a Response from fetch() has immutable headers.
     const out = new Response(res.body, res);
     out.headers.set("strict-transport-security", HSTS);
+    // The `report-to csp` group (#79), wherever a policy names it. Set here,
+    // once, for the same reason HSTS is: no route can send the directive and
+    // forget the endpoint it names.
+    if (out.headers.has("content-security-policy")) out.headers.set("reporting-endpoints", REPORTING_ENDPOINTS);
     return out;
   },
 };

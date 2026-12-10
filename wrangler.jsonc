@@ -6,6 +6,16 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-06-21",
 
+  // Workers Logs, so the CSP report sink's summary lines (#79) are kept and
+  // queryable rather than visible only to a live `wrangler tail`. The sink
+  // logs a few fixed-shape fields per violation, never a report body.
+  //
+  // `invocation_logs: false` is the important half. The plain
+  // `"enabled": true` would also log EVERY request to all four hosts, with
+  // its full URL and query string, which is exactly what the sink promises
+  // not to keep. With it off, only the Worker's own console lines are stored.
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } },
+
   // The DNS record is created by this attach — there is no separate console step and no
   // terraform record. Note for the FIRST deploy: a first custom-domain attach preflights
   // GET /zones/{id}/workers/routes, which an account-only token answers with 10000, while
