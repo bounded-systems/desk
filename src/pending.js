@@ -44,6 +44,7 @@
 // #74 put it behind desk login, by any anonymous caller), and reading the whole
 // corpus to name one question grew that cost with every question ever asked.
 import { oldestOpenQuestion } from "./questions.js";
+import { listKeys } from "./kv.js";
 
 /** Matches the keeper's ceremony window: an approval nobody can act on is not pending. */
 export const APPROVAL_TTL_SECONDS = 900;
@@ -147,15 +148,10 @@ function parse(raw) {
 export async function pendingApprovals(kv) {
   if (!kv) return [];
   const out = [];
-  let cursor;
-  do {
-    const page = await kv.list({ prefix: PREFIX, cursor });
-    for (const { name } of page.keys) {
-      const a = parse(await kv.get(name));
-      if (a) out.push(a);
-    }
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor);
+  for await (const { name } of listKeys(kv, PREFIX)) {
+    const a = parse(await kv.get(name));
+    if (a) out.push(a);
+  }
 
   const legacy = parse(await kv.get(LEGACY_KEY));
   if (legacy && !out.some((a) => a.url === legacy.url)) out.push(legacy);
