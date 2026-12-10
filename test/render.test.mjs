@@ -175,7 +175,11 @@ test("escapes feed-supplied text", () => {
 
 test("the queue renders no PR tile — PRs live on their own page", () => {
   const html = renderIssues(board({ withheld: { todo_total: 10, claimed: 2, pull_requests: 0, unscored: 0, beyond_limit: 0 } }), AT, 60);
-  assert.doesNotMatch(html, /PRs \(not claimable\)/);
+  // Was /PRs \(not claimable\)/, a string nothing in src emits, so it could not
+  // fail. Read the tile labels that ARE rendered and assert the exact set.
+  const labels = [...html.matchAll(/<div class="tile__l">([^<]*)<\/div>/g)].map((m) => m[1]);
+  assert.deepEqual(labels, ["shown", "claimable"]);
+  assert.ok(!labels.some((l) => /\bPRs?\b|pull request/i.test(l)), "no tile names pull requests");
   assert.match(html, /href="https:\/\/prs\.bounded\.tools"/);
 });
 
