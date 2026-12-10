@@ -259,6 +259,36 @@ jobs:
           echo "✓ minted Workers:Edit token for deploy=desk"
           echo "token=$tok" >> "$GITHUB_OUTPUT"
 
+      # SESSION_SECRET, MINTED ONCE, IN THE RUN (#113). Desk login signs its
+      # cookies with it, and a Worker without it closes every gated route with a
+      # 503. Generated here like VAPID_PRIVATE_KEY: masked, piped to `secret put`,
+      # never written to a file or printed. Never rotated here, since a new key
+      # signs everyone out: it is minted only when the secret list says it is
+      # absent. A list this cannot read skips the mint with a warning and the
+      # deploy goes on, closed exactly as before.
+      - name: Mint SESSION_SECRET if the Worker has none
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          set -euo pipefail
+          summary() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          listed="$(npx --yes wrangler@4 secret list --format json 2>/dev/null || true)"
+          case "$(printf '%s' "$listed" | node scripts/session-secret.mjs)" in
+            present) summary "SESSION_SECRET: already set; left alone." ;;
+            absent)
+              secret="$(node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))')"
+              echo "::add-mask::$secret"
+              if printf '%s' "$secret" | npx --yes wrangler@4 secret put SESSION_SECRET; then
+                summary "SESSION_SECRET: minted in this run and stored as a Worker secret (never printed)."
+              else
+                echo "::warning::wrangler secret put SESSION_SECRET failed; the gated routes stay closed"
+                summary "SESSION_SECRET: **not stored**, secret put failed."
+              fi ;;
+            *)
+              echo "::warning::could not read the Worker's secret list; SESSION_SECRET not minted"
+              summary "SESSION_SECRET: **not minted**, the secret list could not be read." ;;
+          esac
+
       # ── PROVISIONING (#42), before the deploy and only when asked ───────────
       #
       # WHY HERE AND NOT IN ITS OWN LANE. It was its own lane (#40) and could
