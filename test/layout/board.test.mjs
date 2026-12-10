@@ -287,7 +287,7 @@ test("a row announces its repo and number, not just its title", async (t) => {
   // Every accessible name is distinct: in a links list, two dependabot bumps
   // that differ only in a path used to be the same string.
   assert.equal(new Set(names).size, names.length, "two rows announce the same name");
-  for (const n of names) assert.match(n, / — \S+ · (issue|pull request) \d+/, `bare name: ${n}`);
+  for (const n of names) assert.match(n, / — \S+ · , (issue|pull request) \d+/, `bare name: ${n}`);
 });
 
 test("the three freshness bands differ by something other than colour", async (t) => {
