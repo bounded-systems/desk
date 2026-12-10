@@ -1,11 +1,11 @@
 {
   "file": "webauthn.mjs",
-  "sha256": "56191a3f17afffebe00eba201f4c79f80b1246d2328a449d0d2a826a279e2446",
+  "sha256": "a61c8d8caa7aaf191fdfb007f0f3b19eb21b2a83b68bfca01f81e6683490fd3b",
   "source": {
     "repo": "bounded-systems/infra",
     "path": "cloudflare/keeper/src/webauthn.mjs"
   },
-  "measured_at": "2026-09-03",
+  "measured_at": "2026-12-10",
   "exports": [
     "FLAGS",
     "SUPPORTED_ALGS",
