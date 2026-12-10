@@ -50,6 +50,7 @@ import {
   renderQueue,
 } from "./render.js";
 import { validateSubscription, putSubscription } from "./subscriptions.js";
+import { readCapped } from "./body.js";
 import { notifyAll } from "./notify.js";
 import { importVapidKey } from "./push.js";
 import { verifyNotifyCaller } from "./oidc.js";
@@ -720,8 +721,8 @@ export async function handleSubscribe(request, env) {
   if (!env.SUBSCRIPTIONS) return no(503, "no subscription store is configured on this deployment");
   if (!env.VAPID_PUBLIC_KEY) return no(503, "no signing key is configured on this deployment");
 
-  const body = await request.text();
-  if (body.length > MAX_SUBSCRIBE_BODY) return no(413, "subscription too large");
+  const body = await readCapped(request, MAX_SUBSCRIBE_BODY);
+  if (body === null) return no(413, "subscription too large");
   let parsed;
   try {
     parsed = JSON.parse(body);
@@ -822,8 +823,8 @@ export async function handleApproval(request, env) {
     return no(403, `caller not authorized: ${e.message}`);
   }
 
-  const body = await request.text();
-  if (body.length > 4096) return no(413, "approval too large");
+  const body = await readCapped(request, 4096);
+  if (body === null) return no(413, "approval too large");
   let parsed;
   try {
     parsed = JSON.parse(body);
@@ -907,8 +908,8 @@ export async function handleQuestion(request, env) {
     return no(403, `caller not authorized: ${e.message}`);
   }
 
-  const body = await request.text();
-  if (body.length > MAX_QUESTION_BODY) return no(413, "question too large");
+  const body = await readCapped(request, MAX_QUESTION_BODY);
+  if (body === null) return no(413, "question too large");
   let parsed;
   try {
     parsed = JSON.parse(body);
@@ -1007,8 +1008,8 @@ export async function handleLogin(request, env, which) {
 
   let body = {};
   if (which !== "start") {
-    const text = await request.text();
-    if (text.length > MAX_LOGIN_BODY) return no(413, "login body too large");
+    const text = await readCapped(request, MAX_LOGIN_BODY);
+    if (text === null) return no(413, "login body too large");
     if (text) {
       try {
         body = JSON.parse(text);
@@ -1115,8 +1116,8 @@ export async function handleAnswer(request, env, id) {
   // that names a dead session also clears it, so the browser stops sending one.
   if (!may.ok) return no(may.status, may.reason, may.clear ? { "set-cookie": clearedCookie() } : {});
 
-  const body = await request.text();
-  if (body.length > MAX_QUESTION_BODY) return no(413, "answer too large");
+  const body = await readCapped(request, MAX_QUESTION_BODY);
+  if (body === null) return no(413, "answer too large");
   let parsed;
   try {
     parsed = JSON.parse(body);
