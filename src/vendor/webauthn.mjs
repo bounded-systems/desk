@@ -140,9 +140,12 @@ export function parseAuthenticatorData(bytes) {
     const credIdLen = (bytes[53] << 8) | bytes[54];
     const credId = bytes.slice(55, 55 + credIdLen);
     if (credId.length !== credIdLen) throw new Error("authData: credential id truncated");
-    const { value: cose } = cborDecode(bytes.slice(55 + credIdLen));
+    const { value: cose, bytesRead } = cborDecode(bytes.slice(55 + credIdLen));
     out.credentialId = credId;
     out.credentialPublicKey = cose;
+    // The COSE_Key exactly as the authenticator encoded it (an ipso person id
+    // hashes these bytes; extensions after the key are not part of them).
+    out.credentialPublicKeyBytes = bytes.slice(55 + credIdLen, 55 + credIdLen + bytesRead);
   }
   return out;
 }
@@ -290,6 +293,7 @@ export async function verifyRegistration({ attestationObject, clientDataJSON, ch
   return {
     credentialId: b64url.encode(authData.credentialId),
     publicKey: coseToStoredJwk(authData.credentialPublicKey),
+    publicKeyCose: b64url.encode(authData.credentialPublicKeyBytes),
     signCount: authData.signCount,
     backupEligible: authData.backupEligible,
     backupState: authData.backupState,
