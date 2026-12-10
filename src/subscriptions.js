@@ -100,10 +100,37 @@ export function validateSubscription(input) {
   return { ok: true, value: { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } } };
 }
 
-/** Store one subscription. Idempotent: same device, same key, one record. */
+/**
+ * How long a stored subscription lives without being renewed (#75, proposal 2).
+ *
+ * WITHOUT ONE THE STORE ONLY GROWS. The one delete is the fan-out's, on a push
+ * service's 404 or 410, so an endpoint that never answers either (a dead device
+ * a service has stopped tracking, a record stored before the host list existed)
+ * was permanent, and every later fan-out paid for it.
+ *
+ * WHY THIS DOES NOT DROP A DEVICE THAT IS IN USE. The page re-POSTs its
+ * subscription on every load once permission is granted (`subscribeAndStore` in
+ * worker.js), and every POST rewrites the record with a fresh TTL. So the clock
+ * restarts each time the board is opened, and a device that ages out comes back
+ * by itself the next time it is.
+ *
+ * WHY 90 DAYS. The cost of the number lands on one case: a device whose owner
+ * reads the notifications but does not open the board for this long stops
+ * getting them until the next open. A quarter is long enough that this is a
+ * device nobody is using, and short enough that a dead record is gone within a
+ * season rather than never.
+ */
+export const SUBSCRIPTION_TTL_SECONDS = 90 * 24 * 60 * 60;
+
+/**
+ * Store one subscription. Idempotent: same device, same key, one record.
+ * Storing it again renews its TTL, which is what keeps a device in use alive.
+ */
 export async function putSubscription(kv, subscription, now = Date.now) {
   const key = await subscriptionKey(subscription.endpoint);
-  await kv.put(key, JSON.stringify({ ...subscription, created_at: new Date(now()).toISOString() }));
+  await kv.put(key, JSON.stringify({ ...subscription, created_at: new Date(now()).toISOString() }), {
+    expirationTtl: SUBSCRIPTION_TTL_SECONDS,
+  });
   return key;
 }
 
