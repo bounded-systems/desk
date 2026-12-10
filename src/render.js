@@ -51,6 +51,7 @@ import { compress } from "./title.js";
 // "this may have moved since"; the second says "nobody is publishing".
 const BEHIND_AFTER_HOURS = 2;
 const STALE_AFTER_HOURS = 24;
+const FUTURE_SKEW_MS = 5 * 60000;
 
 const esc = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -72,6 +73,16 @@ const isBehind = (generatedAt, now) => hoursSince(generatedAt, now) > BEHIND_AFT
 function stamp(generatedAt, now, edgeTtlSeconds, what = "Board", extra = "") {
   const ageMs = now - Date.parse(generatedAt);
   const when = esc(generatedAt);
+  // A stamp ahead of the clock has a negative age, which is neither behind nor
+  // stale, so it used to read "less than a minute ago" forever. Past a few
+  // minutes of skew that is a bad feed or clock, not a fresh board: say so.
+  if (ageMs < -FUTURE_SKEW_MS) {
+    return `<div class="stamp stamp--stale" data-freshness="future">
+        <strong>This snapshot is dated in the future.</strong> ${esc(what)} claims it was projected at
+        <span class="mono">${when}</span>, which is ahead of this server's clock. Its age cannot be
+        trusted, so treat what follows as unverified, not as current.${extra}
+      </div>`;
+  }
   if (isStale(generatedAt, now)) {
     return `<div class="stamp stamp--stale" data-freshness="stale">
         <strong>This snapshot is old.</strong> ${esc(what)} projected at <span class="mono">${when}</span>,
