@@ -158,3 +158,17 @@ test("a worker already past installing, sitting in waiting, is still awaited", a
   assert.deepEqual(reg.log, ["register", "subscribe"]);
   assert.equal(ui.msg.textContent, "Notifications are enabled for this device.");
 });
+
+// #75. Storing a subscription again renews its TTL, so a device that already has
+// one must still hand it to the origin on load. Skipping the POST as a "wasted
+// round trip" would let every device in use age out after 90 days.
+test("AN ALREADY-SUBSCRIBED DEVICE STILL POSTS ITS SUBSCRIPTION ON LOAD — that is what renews it (#75)", async () => {
+  const reg = bornInstalling();
+  reg.activate();
+  reg.pushManager.getSubscription = async () => ({ endpoint: "https://fcm.googleapis.com/fcm/send/existing", keys: { p256dh: "B", auth: "a" } });
+  const ui = runNotifyJs(await notifyJs(), { permission: "granted", reg });
+  await settle();
+  assert.deepEqual(reg.log, ["register"], "no new subscription was made");
+  assert.ok(ui.posted.includes("/subscribe"), "the existing subscription was still stored again");
+  assert.equal(ui.msg.textContent, "Notifications are enabled for this device.");
+});

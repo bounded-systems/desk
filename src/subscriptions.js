@@ -100,10 +100,37 @@ export function validateSubscription(input) {
   return { ok: true, value: { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } } };
 }
 
-/** Store one subscription. Idempotent: same device, same key, one record. */
+/**
+ * How long a stored subscription lives without being renewed (#75, proposal 2).
+ *
+ * WITHOUT ONE THE STORE ONLY GROWS. The one delete is the fan-out's, on a push
+ * service's 404 or 410, so an endpoint that never answers either (a dead device
+ * a service has stopped tracking, a record stored before the host list existed)
+ * was permanent, and every later fan-out paid for it.
+ *
+ * WHY THIS DOES NOT DROP A DEVICE THAT IS IN USE. Two writes renew it. The page
+ * re-POSTs its subscription on every load once permission is granted
+ * (`subscribeAndStore` in worker.js), and the fan-out rewrites every record a
+ * push service accepted a push for (notify.js). So a device is renewed each time
+ * the board is opened and each time a push reaches it, and a device that does
+ * age out comes back by itself the next time the board is opened.
+ *
+ * WHY 90 DAYS. What it ages out is a record no push service accepted and none
+ * declared gone, for a quarter, with the board never opened on that device. A
+ * quarter is long enough that this is a device nobody is using, and short
+ * enough that a dead record is gone within a season rather than never.
+ */
+export const SUBSCRIPTION_TTL_SECONDS = 90 * 24 * 60 * 60;
+
+/**
+ * Store one subscription. Idempotent: same device, same key, one record.
+ * Storing it again renews its TTL, which is what keeps a device in use alive.
+ */
 export async function putSubscription(kv, subscription, now = Date.now) {
   const key = await subscriptionKey(subscription.endpoint);
-  await kv.put(key, JSON.stringify({ ...subscription, created_at: new Date(now()).toISOString() }));
+  await kv.put(key, JSON.stringify({ ...subscription, created_at: new Date(now()).toISOString() }), {
+    expirationTtl: SUBSCRIPTION_TTL_SECONDS,
+  });
   return key;
 }
 
