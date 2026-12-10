@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { notifyAll } from "../src/notify.js";
-import { putSubscription, listSubscriptions } from "../src/subscriptions.js";
+import { putSubscription, listSubscriptions, stampUntimed } from "../src/subscriptions.js";
 import { b64url, importVapidKey, unb64url } from "../src/push.js";
 import { fakeKv } from "./fake-kv.mjs";
 
@@ -132,4 +132,55 @@ test("A RENEWAL WRITE THAT THROWS DOES NOT STOP THE FAN-OUT — later devices ar
   const census = await notifyAll(spy, await vapid(), async (url) => { hit.push(url); return new Response(null, { status: 201 }); });
   assert.equal(hit.length, 3, "every device was pushed");
   assert.equal(census.sent, 3);
+});
+
+// #119's gap: a record stored before subscriptions had a TTL has none, and the
+// fan-out renews only what a push service accepted. So a record refused by the
+// push-service list, or answered "failed" every time, would never expire. The
+// fan-out now stamps each untimed record once, with its body unchanged.
+test("A RECORD FROM BEFORE THE TTL GETS ONE, ONCE, whatever its push outcome (#119)", async () => {
+  const kv = fakeKv();
+  await storeWith(kv, "timed");
+  // Written the way the store did before #119: no expirationTtl.
+  const legacy = { endpoint: "https://example.invalid/old", keys: { p256dh: "x", auth: "y" }, created_at: "2026-09-01T00:00:00.000Z" };
+  const failing = { endpoint: "https://fcm.googleapis.com/fcm/send/dead", keys: { p256dh: "x", auth: "y" }, created_at: "2026-09-01T00:00:00.000Z" };
+  await kv.put("sub:legacy", JSON.stringify(legacy));
+  await kv.put("sub:failing", JSON.stringify(failing));
+  const ttlOf = async (name) => (await kv.list({ prefix: name })).keys[0]?.expiration;
+  assert.equal(await ttlOf("sub:legacy"), undefined);
+  const timedBefore = await ttlOf((await listSubscriptions(kv)).find((s) => s.endpoint.endsWith("/timed")).key);
+
+  const census = await notifyAll(kv, await vapid(), async (url) =>
+    new Response(null, { status: url.endsWith("/dead") ? 403 : 201 }));
+  assert.equal(census.refused, 1, "the off-list record is still refused, not fetched");
+  assert.equal(census.failed, 1);
+  assert.equal(typeof (await ttlOf("sub:legacy")), "number", "the refused record now expires");
+  assert.equal(typeof (await ttlOf("sub:failing")), "number", "the failing record now expires");
+  assert.deepEqual(JSON.parse(kv.map.get("sub:legacy")), legacy, "the body is unchanged");
+  assert.ok(timedBefore, "a record stored with a TTL already had one");
+
+  const puts = kv.counts.put;
+  await notifyAll(kv, await vapid(), async (url) => new Response(null, { status: url.endsWith("/dead") ? 403 : 201 }));
+  assert.equal(kv.counts.put - puts, 1, "the second fan-out stamps nothing; only the delivered push renews");
+});
+
+test("A STAMP THAT THROWS DOES NOT STOP THE FAN-OUT (#119)", async () => {
+  const kv = fakeKv();
+  await kv.put("sub:legacy", JSON.stringify({ endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "p", auth: "a" } }));
+  const spy = { ...kv, put: async () => { throw new Error("KV PUT failed: 429"); } };
+  const hit = [];
+  const census = await notifyAll(spy, await vapid(), async (url) => { hit.push(url); return new Response(null, { status: 201 }); });
+  assert.equal(hit.length, 1);
+  assert.equal(census.sent, 1);
+});
+
+test("ONE KEY THAT REFUSES THE STAMP DOES NOT HOLD UP THE NEXT (#119)", async () => {
+  const kv = fakeKv();
+  const body = (n) => JSON.stringify({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, keys: { p256dh: "p", auth: "a" } });
+  await kv.put("sub:a-busy", body("busy"));
+  await kv.put("sub:b-next", body("next"));
+  const spy = { ...kv, put: async (k, v, o) => { if (k === "sub:a-busy") throw new Error("KV PUT failed: 429"); return kv.put(k, v, o); } };
+  assert.equal(await stampUntimed(spy), 1);
+  assert.equal(typeof (await kv.list({ prefix: "sub:b-next" })).keys[0].expiration, "number");
+  assert.equal((await kv.list({ prefix: "sub:a-busy" })).keys[0].expiration, undefined, "the busy key waits for the next fan-out");
 });
