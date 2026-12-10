@@ -115,6 +115,11 @@ export const NOTIFY_WORKFLOW_REFS = [
   // gap was not that a lane was hard to wire, it was that nobody knew the lane
   // existed. A count kept by hand drifts silently; a check that reads the
   // workflow files does not.
+  //
+  // WHERE THAT CHECK IS NOT: this repo. Nothing here reads another repo's
+  // workflow files. What guards the list in desk is the golden copy in
+  // test/oidc.test.mjs, which catches a changed, added or dropped entry and
+  // cannot tell whether the workflow it names exists.
   "bounded-systems/.github/.github/workflows/site-deploy.yml@refs/heads/main",
   "bounded-systems/.github-private/.github/workflows/adopt-claude-harness.yml@refs/heads/main",
   "bounded-systems/.github-private/.github/workflows/front-desk-reroll.yml@refs/heads/main",
