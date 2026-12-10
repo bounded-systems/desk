@@ -186,6 +186,15 @@ test("selectClaims keeps only claimed rows", () => {
   assert.deepEqual(r.items.map((i) => i.number), [1]);
 });
 
+// select() hides any truthy `claimed` from the issues page, so selectClaims must
+// list the same rows: with `=== true` here a row with `claimed: "yes"` was on no
+// page at all.
+test("a truthy non-boolean claimed is on the claims page, since the issues page hides it", () => {
+  const odd = item({ number: 7, claimed: "yes" });
+  assert.equal(select(feed([odd])).items.length, 0, "hidden from issues");
+  assert.deepEqual(selectClaims(feed([odd])).items.map((i) => i.number), [7]);
+});
+
 // A claim on finished work is a record, not a reservation — and the two ways a
 // row can be finished are checked independently BECAUSE they disagree: a row can
 // be closed on GitHub before the board sweep moves it to Done.

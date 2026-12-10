@@ -40,6 +40,10 @@ const scoreOf = (i) => {
  */
 export class FeedError extends Error {}
 
+// ONE predicate for both pages: a row the issues page hides as claimed must be
+// the row the claims page lists, or it is on neither.
+const isClaimed = (i) => Boolean(i.claimed);
+
 /** The shared guard: this must be the public board feed, and it must be dateable. */
 function requireBoardFeed(feed, name, whatIsRendered) {
   if (!feed || feed.feed !== name) {
@@ -80,7 +84,7 @@ export function select(feed, limit = DEFAULT_LIMIT) {
 
   const items = Array.isArray(feed.items) ? feed.items : [];
   const todo = items.filter((i) => status(i) === "Todo");
-  const unclaimed = todo.filter((i) => !i.claimed);
+  const unclaimed = todo.filter((i) => !isClaimed(i));
   const issues = unclaimed.filter((i) => i.type === "Issue");
   const ranked = issues
     .filter((i) => scoreOf(i) !== null)
@@ -158,7 +162,7 @@ export function selectClaims(feed) {
   );
 
   const items = Array.isArray(feed.items) ? feed.items : [];
-  const claimed = items.filter((i) => i.claimed === true);
+  const claimed = items.filter(isClaimed);
   const live = claimed.filter((i) => !isFinished(i));
   const sorted = [...live].sort(
     (a, b) =>
