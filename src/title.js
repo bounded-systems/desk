@@ -31,14 +31,18 @@
 // silent one. `compress` is therefore total and never throws: anything it does
 // not recognise comes back byte-identical.
 
-const SHA = /^[0-9a-f]{7,40}$/;
+// A full object name, or an abbreviation that has at least one a-f letter in
+// it. Hex alone is not enough: every digit is a hex digit, so a calver
+// (`20240101`) or a build number would pass and be sliced.
+const SHA = /^(?:[0-9a-f]{40}|(?=[0-9]*[a-f])[0-9a-f]{7,39})$/;
 
 /**
  * Shorten a git object name and NOTHING else.
  *
  * Deliberately not "truncate anything long": a semver is short enough already
  * and slicing `1.2.3` would mangle it. Only a string that is entirely lowercase
- * hex of commit-ish length is treated as a SHA.
+ * hex of commit-ish length is treated as a SHA, and an all-digit one only at
+ * the full 40.
  *
  * Seven characters because that is what git itself abbreviates to and what the
  * PR body will show. Collisions are possible in principle; the href is untouched
