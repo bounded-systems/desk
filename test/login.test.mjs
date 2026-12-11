@@ -737,6 +737,31 @@ test("a sign count that went backwards is recorded without lowering the stored h
   assert.equal(again.signCountRegressedTo, 6);
 });
 
+test("a keeper 2xx that does not name who approved promotes nothing", async () => {
+  const kv = fakeKv();
+  const { credentialId } = await register(kv);
+  const answering = (body) => async () =>
+    new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  // Each of these is a 2xx the keeper should never send for a real redemption.
+  for (const body of [{}, { redeemed: null }, { redeemed: {} }, { redeemed: "yes" }, { redeemed: { credentialId: 7 } }]) {
+    const out = await activate(kv, { credentialId, authorizationId: GRANT }, Date.now(), answering(body));
+    assert.equal(out.ok, false, JSON.stringify(body));
+    assert.equal(out.status, 403);
+    assert.equal((await getCredential(kv, credentialId)).status, "pending", JSON.stringify(body));
+  }
+});
+
+test("a keeper error page that is not JSON is reported as the keeper's refusal, not as unreachable", async () => {
+  const kv = fakeKv();
+  const { credentialId } = await register(kv);
+  const page = async () => new Response("<html>bad gateway</html>", { status: 502 });
+  const out = await activate(kv, { credentialId, authorizationId: GRANT }, Date.now(), page);
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /refused the grant/);
+  assert.doesNotMatch(out.reason, /could not be reached/);
+  assert.equal((await getCredential(kv, credentialId)).status, "pending");
+});
+
 test("an activation cannot promote a credential revoked while the grant was in flight", async () => {
   const kv = fakeKv();
   const { credentialId } = await register(kv);

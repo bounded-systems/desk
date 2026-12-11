@@ -405,7 +405,9 @@ export async function activate(kv, { credentialId, authorizationId } = {}, now =
         request: deskCredentialRequestFor(pending),
       }),
     });
-    body = await res.json();
+    // Parsed leniently: an error page that is not JSON must reach the status
+    // check below as the keeper's refusal, not be misreported as unreachable.
+    body = await res.json().catch(() => null);
   } catch (e) {
     // The keeper being unreachable leaves the credential pending, which is the
     // safe direction: an activation that could not be checked did not happen.
@@ -418,7 +420,14 @@ export async function activate(kv, { credentialId, authorizationId } = {}, now =
     return refuse(res.status === 422 ? 422 : 403, `the keeper refused the grant: ${(body && body.error) || res.status}`);
   }
 
-  const record = (body && body.redeemed) || {};
+  // A 2xx is not yet an approval: the redeemed record must name the keyholder
+  // who approved, or `approvedBy` would be null and a keeper that answered 2xx
+  // by mistake would let a login in with no evidence of who let it. Fail closed,
+  // as the deploy lane does on an empty `.redeemed`.
+  const record = body && body.redeemed;
+  if (!record || typeof record !== "object" || typeof record.credentialId !== "string" || !record.credentialId) {
+    return refuse(403, "the keeper's answer did not name who approved the grant");
+  }
   // RE-READ ACROSS THE KEEPER ROUND TRIP. `pending` was read before a network
   // call — the widest window in this module — and promoting from that snapshot
   // would let an activation RESURRECT a credential revoked while the grant was in
