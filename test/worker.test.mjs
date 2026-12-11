@@ -3,7 +3,7 @@
 // the feed guards exist for, the wrong FEED.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import worker from "../src/worker.js";
+import worker, { securityTxt } from "../src/worker.js";
 import { issuer } from "./oidc-fixture.mjs";
 import { b64url } from "../src/push.js";
 import { listSubscriptions } from "../src/subscriptions.js";
@@ -387,7 +387,7 @@ const ALL_HOSTS = ["desk.bounded.tools", ...STATIC_HOSTS];
 test("an unknown path is a small 404 on every host, never the board (#78)", async () => {
   for (const host of ALL_HOSTS) {
     for (const path of ["/does-not-exist", "/sitemap.xml", "/favicon.ico", "/humans.txt",
-      "/.well-known/security.txt", "/index.html", "/board.json/extra", "/login", "/subscribe"]) {
+      "/.well-known/security", "/index.html", "/board.json/extra", "/login", "/subscribe"]) {
       const res = await get(host, path);
       assert.equal(res.status, 404, `${host}${path}`);
       assert.match(res.headers.get("content-type"), /^text\/plain/, `${host}${path}`);
@@ -397,6 +397,27 @@ test("an unknown path is a small 404 on every host, never the board (#78)", asyn
       assert.ok(!/<html|Front Desk/i.test(body), `${host}${path} is not the board`);
     }
   }
+});
+
+test("every host serves an RFC 9116 security.txt that points at private reporting", async () => {
+  for (const host of ALL_HOSTS) {
+    const res = await get(host, "/.well-known/security.txt");
+    assert.equal(res.status, 200, host);
+    assert.match(res.headers.get("content-type"), /^text\/plain/, host);
+    const body = await res.text();
+    assert.match(body, /^Contact: https:\/\/github\.com\/bounded-systems\/desk\/security\/advisories\/new$/m, host);
+    assert.match(body, new RegExp(`^Canonical: https://${host.replace(/\./g, "\\.")}/\\.well-known/security\\.txt$`, "m"), host);
+    const expires = Date.parse(/^Expires: (.+)$/m.exec(body)[1]);
+    const days = (expires - Date.now()) / 86_400_000;
+    assert.ok(days > 170 && days < 366, `${host} Expires is ${days.toFixed(0)} days ahead`);
+  }
+});
+
+test("security.txt's Expires is fixed for a day, not for the request", () => {
+  const morning = securityTxt("https://desk.bounded.tools", Date.parse("2026-12-10T01:00:00Z"));
+  const evening = securityTxt("https://desk.bounded.tools", Date.parse("2026-12-10T23:00:00Z"));
+  assert.equal(morning, evening);
+  assert.match(morning, /^Expires: 2027-06-08T00:00:00\.000Z$/m);
 });
 
 test("known routes keep answering after the 404 (#78)", async () => {

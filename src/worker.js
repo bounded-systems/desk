@@ -723,6 +723,22 @@ async function refuseUnlessPinnedLane(request) {
   return null;
 }
 
+/** How far ahead security.txt's Expires sits: half a year, inside RFC 9116's one. */
+const SECURITY_TXT_DAYS = 180;
+
+/** The RFC 9116 file for `origin`, dated from `now` (ms) and rounded to the day. */
+export function securityTxt(origin, now) {
+  const expires = new Date(now + SECURITY_TXT_DAYS * 86_400_000).toISOString().slice(0, 10) + "T00:00:00.000Z";
+  return [
+    "Contact: https://github.com/bounded-systems/desk/security/advisories/new",
+    `Expires: ${expires}`,
+    "Policy: https://github.com/bounded-systems/.github/blob/main/SECURITY.md",
+    "Preferred-Languages: en",
+    `Canonical: ${origin}/.well-known/security.txt`,
+    "",
+  ].join("\n");
+}
+
 /** Longest subscribe body worth reading — a real one is a few hundred bytes. */
 const MAX_SUBSCRIBE_BODY = 4096;
 
@@ -1222,6 +1238,18 @@ const router = {
     // "is the board readable" stay separately answerable.
     if (url.pathname === "/healthz") {
       return new Response("ok\n", { status: 200, headers: { "cache-control": "no-store" } });
+    }
+    // RFC 9116, on every host: the four hosts are one Worker and one repo, so a
+    // report about any of them goes to the same place. No mailbox is named; the
+    // org's SECURITY.md sends reports to GitHub private vulnerability reporting,
+    // which is on for this repo. Expires is computed so the file never lapses
+    // between manual deploys; the RFC asks for less than a year ahead.
+    if (url.pathname === "/.well-known/security.txt") {
+      // https, whatever the request came in on: RFC 9116 serves this file over https only.
+      return new Response(securityTxt(`https://${url.hostname}`, Date.now()), {
+        status: 200,
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
+      });
     }
 
     const surface = surfaceFor(url.hostname, env);
