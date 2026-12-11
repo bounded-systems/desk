@@ -697,6 +697,32 @@ export function notifyScript(env) {
   return NOTIFY_JS.replace("__VAPID_PUBLIC_KEY__", env.VAPID_PUBLIC_KEY || "");
 }
 
+/** A JSON refusal: `{ error }`, never cached. `extra` adds headers, e.g. a cleared cookie. */
+const no = (status, error, extra = {}) =>
+  new Response(JSON.stringify({ error }) + "\n", {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra },
+  });
+
+/**
+ * The OIDC door /notify, /approval and /human share: the caller is a pinned
+ * workflow's Actions token, not a secret. Returns null for a caller that may
+ * pass, or the refusal to send.
+ */
+async function refuseUnlessPinnedLane(request) {
+  const auth = request.headers.get("authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (!token) return no(401, "an Actions OIDC bearer token is required");
+  try {
+    await verifyNotifyCaller(token);
+  } catch (e) {
+    // 403 rather than 401: the token was read and rejected. A caller that
+    // cannot tell "no token" from "wrong workflow" debugs the wrong half.
+    return no(403, `caller not authorized: ${e.message}`);
+  }
+  return null;
+}
+
 /** Longest subscribe body worth reading — a real one is a few hundred bytes. */
 const MAX_SUBSCRIBE_BODY = 4096;
 
@@ -708,12 +734,6 @@ const MAX_SUBSCRIBE_BODY = 4096;
  * subscribed" with no way to find out why.
  */
 export async function handleSubscribe(request, env) {
-  const no = (status, error) =>
-    new Response(JSON.stringify({ error }) + "\n", {
-      status,
-      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-    });
-
   // The store is a binding, and bindings are configuration — an absent one is
   // this Worker's own fault, so it is a 503 rather than a 4xx blaming the
   // device. 503 is also what tells the script to report honestly rather than
@@ -753,28 +773,14 @@ export async function handleSubscribe(request, env) {
  * the difference.
  */
 export async function handleNotify(request, env) {
-  const no = (status, error) =>
-    new Response(JSON.stringify({ error }) + "\n", {
-      status,
-      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-    });
-
   if (!env.SUBSCRIPTIONS) return no(503, "no subscription store is configured on this deployment");
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
     return no(503, "no signing keypair is configured on this deployment");
   }
   if (!env.VAPID_SUBJECT) return no(503, "no VAPID subject contact is configured on this deployment");
 
-  const auth = request.headers.get("authorization") || "";
-  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  if (!token) return no(401, "an Actions OIDC bearer token is required");
-  try {
-    await verifyNotifyCaller(token);
-  } catch (e) {
-    // 403 rather than 401: the token was read and rejected. A caller that
-    // cannot tell "no token" from "wrong workflow" debugs the wrong half.
-    return no(403, `caller not authorized: ${e.message}`);
-  }
+  const refused = await refuseUnlessPinnedLane(request);
+  if (refused) return refused;
 
   let key;
   try {
@@ -806,22 +812,10 @@ export async function handleNotify(request, env) {
  * say when the worker wakes.
  */
 export async function handleApproval(request, env) {
-  const no = (status, error) =>
-    new Response(JSON.stringify({ error }) + "\n", {
-      status,
-      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-    });
-
   if (!env.SUBSCRIPTIONS) return no(503, "no subscription store is configured on this deployment");
 
-  const auth = request.headers.get("authorization") || "";
-  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  if (!token) return no(401, "an Actions OIDC bearer token is required");
-  try {
-    await verifyNotifyCaller(token);
-  } catch (e) {
-    return no(403, `caller not authorized: ${e.message}`);
-  }
+  const refused = await refuseUnlessPinnedLane(request);
+  if (refused) return refused;
 
   const body = await readCapped(request, 4096);
   if (body === null) return no(413, "approval too large");
@@ -891,22 +885,10 @@ const RE_LOGIN = /^\/login\/(register\/start|register\/finish|activate|start|fin
  * which would tell the lane its question was refused when it was not.
  */
 export async function handleQuestion(request, env) {
-  const no = (status, error) =>
-    new Response(JSON.stringify({ error }) + "\n", {
-      status,
-      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-    });
-
   if (!env.SUBSCRIPTIONS) return no(503, "no subscription store is configured on this deployment");
 
-  const auth = request.headers.get("authorization") || "";
-  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  if (!token) return no(401, "an Actions OIDC bearer token is required");
-  try {
-    await verifyNotifyCaller(token);
-  } catch (e) {
-    return no(403, `caller not authorized: ${e.message}`);
-  }
+  const refused = await refuseUnlessPinnedLane(request);
+  if (refused) return refused;
 
   const body = await readCapped(request, MAX_QUESTION_BODY);
   if (body === null) return no(413, "question too large");
@@ -967,11 +949,6 @@ export async function handleQuestion(request, env) {
  * should not be able to store anything a caller sent it.
  */
 export async function handleLogin(request, env, which) {
-  const no = (status, error, extra = {}) =>
-    new Response(JSON.stringify({ error }) + "\n", {
-      status,
-      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra },
-    });
   const yes = (status, value, extra = {}) =>
     new Response(JSON.stringify(value, null, 2) + "\n", {
       status,
@@ -1099,12 +1076,6 @@ function crossOrigin(request) {
  * no longer live, which is a different thing to tell a person than "sign in".
  */
 export async function handleAnswer(request, env, id) {
-  const no = (status, error, extra = {}) =>
-    new Response(JSON.stringify({ error }) + "\n", {
-      status,
-      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra },
-    });
-
   if (crossOrigin(request)) return no(403, "cross-origin request refused: origin is not desk");
   if (!env.SUBSCRIPTIONS) return no(503, "no subscription store is configured on this deployment");
 
