@@ -120,13 +120,14 @@ implying it shows everything.
 
 ## Paths
 
-Every host serves these three, over its own selection.
+Every host serves these four; the first three over its own selection.
 
 | path | |
 | --- | --- |
 | `/` | the page, as HTML |
 | `/board.json` | the same selection, as JSON |
 | `/healthz` | liveness that does **not** touch the feed, so "is the Worker up" and "is the board readable" stay separately answerable |
+| `/.well-known/security.txt` | an RFC 9116 security contact, naming this host's https URL as canonical |
 
 Any hostname that is not one of the three named ones — a `workers.dev` preview
 above all — gets the overview. It is the safe default: it links to everything, so
