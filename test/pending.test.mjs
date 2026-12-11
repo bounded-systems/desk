@@ -252,3 +252,16 @@ test("a malformed percent-escape in the id is a refusal that names the field, no
   assert.equal(r.ok, false);
   assert.match(r.error, /url/);
 });
+
+test("a stored record whose url is not a keeper approval address is treated as absent", async () => {
+  // Storage is not a trust boundary: validateApproval runs on the way in, but
+  // pending() hands the stored url to the service worker, which opens it on tap.
+  // The legacy single slot predates the path check, so it is the realistic way
+  // an off-keeper url could still be sitting there.
+  const kv = fakeKv();
+  const off = { ...A, url: "https://example.test/a/abc123", at: "2026-08-31T16:00:00Z" };
+  await kv.put("pending:approval", JSON.stringify(off));
+  await kv.put("pending:approval:planted", JSON.stringify({ ...off, url: "https://keeper.bounded.tools/elsewhere" }));
+  assert.deepEqual(await pendingApprovals(kv), []);
+  assert.equal((await pending(kv)).kind, "board");
+});

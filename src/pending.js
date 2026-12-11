@@ -125,7 +125,9 @@ function parse(raw) {
   if (!raw) return null;
   try {
     const a = JSON.parse(raw);
-    if (!a || typeof a.url !== "string") return null;
+    // Re-checked on the way out, as worker.js does for /queue: this url is opened
+    // on tap, and the legacy slot predates the path check in validateApproval.
+    if (!a || typeof a.url !== "string" || !ceremonyIdFrom(a.url)) return null;
     return { kind: "approval", title: a.title, body: a.body, url: a.url, at: a.at };
   } catch {
     // Unparseable is treated as absent rather than thrown: a bad record must not
