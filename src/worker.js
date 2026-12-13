@@ -586,12 +586,16 @@ const CSP_APP =
   "connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; " +
   CSP_REPORT_DIRECTIVES;
 
+// A private instance (DESK_PRIVATE) never lets a shared cache keep a page.
+const pageCache = (status, ttl) =>
+  instance().private ? "private, no-store" : status === 200 ? `public, max-age=${ttl}` : "no-store";
+
 const html = (body, status, ttl, surface = null) =>
   new Response(body, {
     status,
     headers: {
       "content-type": "text/html; charset=utf-8",
-      "cache-control": status === 200 ? `public, max-age=${ttl}` : "no-store",
+      "cache-control": pageCache(status, ttl),
       "content-security-policy": surface === "overview" ? CSP_APP : CSP_STATIC,
       "referrer-policy": "strict-origin-when-cross-origin",
       "x-content-type-options": "nosniff",
@@ -603,7 +607,7 @@ const json = (body, status, ttl) =>
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "cache-control": status === 200 ? `public, max-age=${ttl}` : "no-store",
+      "cache-control": pageCache(status, ttl),
     },
   });
 
