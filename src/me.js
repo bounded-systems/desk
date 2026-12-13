@@ -479,7 +479,7 @@ function rowsPage(cfg, result) {
           .join("")}</ul>`
       : "<p>No open PRs.</p>"
     : `<p class="why" role="alert">${esc(result.reason)}</p>`;
-  return shell(`${instance().name}: private view`, `<h1>Your open PRs, all repositories</h1>
+  return shell(`${instance().name}: private view`, `<h1>Your open PRs, in repositories the desk App is installed on</h1>
 <p class="why">Fetched just now with your own GitHub token, for you only. Nothing here is cached or published.</p>
 ${body}
 <form method="post" action="/me/logout"><button type="submit">Sign out</button></form>`);
