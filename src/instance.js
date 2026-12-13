@@ -39,6 +39,7 @@ export const DEFAULTS = Object.freeze({
   readOnly: false,
   repoHealth: true,
   board: true,
+  private: false,
 });
 
 let current = DEFAULTS;
@@ -84,6 +85,9 @@ export function fromEnv(env) {
     // DESK_BOARD="0": no project board, so no issue queue or claims section;
     // FEED_URL is then not read. For an owner whose board the feed cannot read.
     board: text(env, "DESK_BOARD", "") !== "0",
+    // DESK_PRIVATE="1": the pages show rows not everyone may see (a tailnet desk),
+    // so no shared cache may keep them: every page and JSON is private, no-store.
+    private: text(env, "DESK_PRIVATE", "") === "1",
   });
 }
 

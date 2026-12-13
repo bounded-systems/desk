@@ -117,6 +117,8 @@ test("the bounded.tools instance is not read-only", async () => {
   assert.equal(fromEnv({ DESK_REPO_HEALTH: "0" }).repoHealth, false);
   assert.equal(DEFAULTS.board, true);
   assert.equal(fromEnv({ DESK_BOARD: "0" }).board, false);
+  assert.equal(DEFAULTS.private, false);
+  assert.equal(fromEnv({ DESK_PRIVATE: "1" }).private, true);
 });
 
 test("an instance with no board shows its PRs and never reads FEED_URL", async () => {
@@ -134,4 +136,15 @@ test("an instance with no board shows its PRs and never reads FEED_URL", async (
   const page = await get("/", env);
   assert.equal(page.status, 200);
   assert.ok((await page.text()).includes("a change"));
+});
+
+test("a private instance lets no shared cache keep a page", async () => {
+  const env = { ...PERSON, DESK_PRIVATE: "1" };
+  for (const path of ["/", "/board.json"]) {
+    const res = await get(path, env);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("cache-control"), "private, no-store", path);
+  }
+  const open = await get("/");
+  assert.match(open.headers.get("cache-control"), /^public, max-age=/);
 });
