@@ -107,6 +107,7 @@ back to something weaker.
 | `FEED_NAME`, `PRS_FEED_NAME` | var | The `feed` names the pages require (default `front-desk-public`, `front-desk-prs-public`). Another instance names its own, so a wrong URL fails closed. |
 | `CI_SECTION_HOST` | var | The label of the Repo health section (default `github.com/bounded-systems/.github`). |
 | `SECURITY_CONTACT`, `SECURITY_POLICY` | var | The `Contact:` and `Policy:` lines of `/.well-known/security.txt`. |
+| `DESK_BOARD` | var | `0` leaves out the overview's issue queue and claims sections, for an owner with no readable board; `FEED_URL` is then not read. |
 | `DESK_REPO_HEALTH` | var | `0` leaves out the overview's Repo health section; `CI_FEED_URL` is then not read. |
 | `DESK_READ_ONLY` | var | `1` turns off every write and every login-gated read (`/subscribe`, `/approval`, `/notify`, `/human`, `/login`, `/pending`, `/queue`, `/notify.js`). Those are bounded.tools surfaces: their passkey `rp.id` and keeper are bounded.tools names. |
 

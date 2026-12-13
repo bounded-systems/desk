@@ -38,6 +38,7 @@ export const DEFAULTS = Object.freeze({
   securityPolicy: "https://github.com/bounded-systems/.github/blob/main/SECURITY.md",
   readOnly: false,
   repoHealth: true,
+  board: true,
 });
 
 let current = DEFAULTS;
@@ -80,6 +81,9 @@ export function fromEnv(env) {
     readOnly: text(env, "DESK_READ_ONLY", "") === "1",
     // DESK_REPO_HEALTH="0": no Repo health section; CI_FEED_URL is then not read.
     repoHealth: text(env, "DESK_REPO_HEALTH", "") !== "0",
+    // DESK_BOARD="0": no project board, so no issue queue or claims section;
+    // FEED_URL is then not read. For an owner whose board the feed cannot read.
+    board: text(env, "DESK_BOARD", "") !== "0",
   });
 }
 

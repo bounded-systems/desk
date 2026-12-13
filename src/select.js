@@ -377,7 +377,8 @@ export function selectOverview({ issues, claims, prs, ci }, head = OVERVIEW_HEAD
       : { key, host, ok: false, reason: outcome?.reason ?? "not read", count: null, items: [] };
 
   const sections = [
-    section("issues", instance().hosts.issues, issues, (d) => ({
+    // `issues`/`claims` null is an instance with no board (DESK_BOARD "0").
+    issues === null ? null : section("issues", instance().hosts.issues, issues, (d) => ({
       // The claimable count, not the board's Todo total: this row links to a page
       // that shows exactly these, and the two numbers must be the same number.
       count: d.withheld.claimable,
@@ -386,7 +387,7 @@ export function selectOverview({ issues, claims, prs, ci }, head = OVERVIEW_HEAD
         repo: i.repo, number: i.number, title: i.title, url: i.url, note: i.score.toFixed(2),
       })),
     })),
-    section("claims", instance().hosts.claims, claims, (d) => ({
+    claims === null ? null : section("claims", instance().hosts.claims, claims, (d) => ({
       count: d.count,
       shown: d.items.length,
       items: d.items.slice(0, head).map((i) => ({
