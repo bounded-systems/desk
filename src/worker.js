@@ -57,6 +57,7 @@ import { verifyNotifyCaller } from "./oidc.js";
 import { AVATAR_SVG, ICON_PNGS, iconBytes } from "./icons.js";
 import { FOREST } from "./tokens.js";
 import { instance, configure } from "./instance.js";
+import { handleMe, isMePath } from "./me.js";
 import { CSP_REPORT_DIRECTIVES, CSP_REPORT_PATH, REPORTING_ENDPOINTS, handleCspReport } from "./csp-report.js";
 import { validateApproval, putApproval, pending, pendingApprovals, ceremonyIdFrom } from "./pending.js";
 import {
@@ -1180,6 +1181,11 @@ const router = {
     const url = new URL(request.url);
     const inst = configure(env);
 
+    // /me (src/me.js): one person's private view, behind GitHub App sign-in plus a
+    // passkey. Routed FIRST and on its own: it is a 404 unless DESK_LOGIN says so,
+    // and nothing below it (the public board) ever reads its cookie.
+    if (isMePath(url.pathname)) return await handleMe(request, env);
+
     // A READ-ONLY instance (instance.js) answers none of the writes and none of the
     // login-gated reads: they are bounded.tools surfaces, keyed to its passkey rp.id
     // and its keeper, and an instance on another domain cannot honour them.
@@ -1546,3 +1552,6 @@ export default {
     return out;
   },
 };
+
+// The private view's Durable Object (bound as ME where /me is switched on).
+export { MeStore } from "./me-store.js";
