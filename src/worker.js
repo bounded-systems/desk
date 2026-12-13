@@ -56,6 +56,7 @@ import { importVapidKey } from "./push.js";
 import { verifyNotifyCaller } from "./oidc.js";
 import { AVATAR_SVG, ICON_PNGS, iconBytes } from "./icons.js";
 import { FOREST } from "./tokens.js";
+import { instance, configure } from "./instance.js";
 import { CSP_REPORT_DIRECTIVES, CSP_REPORT_PATH, REPORTING_ENDPOINTS, handleCspReport } from "./csp-report.js";
 import { validateApproval, putApproval, pending, pendingApprovals, ceremonyIdFrom } from "./pending.js";
 import {
@@ -639,8 +640,10 @@ const privHtml = (body, status, extra = {}) =>
 
 /** Which page this request is for. Unknown hosts get the front door. */
 function surfaceFor(hostname, env) {
-  for (const [name, h] of Object.entries(HOSTS)) {
-    if (hostname === (env[h.env] || h.default)) return name;
+  // The hosts come from the instance (instance.js); a host set to "" is not served.
+  const hosts = instance().hosts;
+  for (const name of Object.keys(HOSTS)) {
+    if (hosts[name] && hostname === hosts[name]) return name;
   }
   return "overview";
 }
@@ -730,9 +733,9 @@ const SECURITY_TXT_DAYS = 180;
 export function securityTxt(origin, now) {
   const expires = new Date(now + SECURITY_TXT_DAYS * 86_400_000).toISOString().slice(0, 10) + "T00:00:00.000Z";
   return [
-    "Contact: https://github.com/bounded-systems/desk/security/advisories/new",
+    `Contact: ${instance().securityContact}`,
     `Expires: ${expires}`,
-    "Policy: https://github.com/bounded-systems/.github/blob/main/SECURITY.md",
+    `Policy: ${instance().securityPolicy}`,
     "Preferred-Languages: en",
     `Canonical: ${origin}/.well-known/security.txt`,
     "",
@@ -1153,9 +1156,32 @@ async function selectHuman(request, env, id, now) {
 // `includeSubDomains` (the apex has other hosts this Worker does not own).
 export const HSTS = "max-age=31536000";
 
+/** What a read-only instance refuses: every write but CSP reports, and the login-gated reads. */
+export function READ_ONLY_REFUSED(method, path) {
+  if (method !== "GET" && method !== "HEAD") return path !== CSP_REPORT_PATH;
+  return (
+    path === "/pending" ||
+    path === "/queue" ||
+    path === "/queue.json" ||
+    path === "/notify.js" ||
+    path === "/human" ||
+    path === "/human.json" ||
+    path.startsWith("/human/") ||
+    path.startsWith("/login/")
+  );
+}
+
 const router = {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const inst = configure(env);
+
+    // A READ-ONLY instance (instance.js) answers none of the writes and none of the
+    // login-gated reads: they are bounded.tools surfaces, keyed to its passkey rp.id
+    // and its keeper, and an instance on another domain cannot honour them.
+    if (inst.readOnly && READ_ONLY_REFUSED(request.method, url.pathname)) {
+      return new Response("not found\n", { status: 404, headers: { "cache-control": "no-store" } });
+    }
 
     // CSP violation reports (#79). On EVERY host, unlike the writes below,
     // because every host's pages carry a policy that reports here. It stores
@@ -1268,7 +1294,8 @@ const router = {
     // a page that gains nothing from it.
     if (surface === "overview") {
       if (url.pathname === "/manifest.webmanifest") {
-        return new Response(JSON.stringify(MANIFEST, null, 2) + "\n", {
+        const manifest = { ...MANIFEST, name: `${instance().name} — ${instance().owner}` };
+        return new Response(JSON.stringify(manifest, null, 2) + "\n", {
           headers: {
             // The registered type. Serving a manifest as application/json works
             // in some browsers and not others; naming it correctly costs
@@ -1454,8 +1481,9 @@ const router = {
         readFeed(env.FEED_URL, "FEED_URL"),
         readFeed(env.PRS_FEED_URL, "PRS_FEED_URL"),
         // Repo health (desk#81): the conformance snapshot the standard's own
-        // repo publishes. Fails closed per section like the other two.
-        readFeed(env.CI_FEED_URL, "CI_FEED_URL"),
+        // repo publishes. Fails closed per section like the other two. An instance
+        // with DESK_REPO_HEALTH="0" has no Repo health section: not read, not shown.
+        !instance().repoHealth ? null : readFeed(env.CI_FEED_URL, "CI_FEED_URL"),
       ]);
       // Both issue-side sections read the SAME feed — one origin read, and the
       // two pages can never disagree about which snapshot they are describing.
@@ -1463,7 +1491,7 @@ const router = {
         issues: selected(board, (f) => select(f, limit)),
         claims: selected(board, selectClaims),
         prs: selected(prsFeed, selectPrs),
-        ci: selected(ciFeed, selectCi),
+        ci: ciFeed === null ? null : selected(ciFeed, selectCi),
       });
       const status = overview.ok ? 200 : 502;
       return wantsJson

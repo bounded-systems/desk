@@ -99,9 +99,20 @@ back to something weaker.
 | --- | --- | --- |
 | `FEED_URL` | var | The **filtered** `front-desk-public` feed, published by [`front-desk-feed`](https://github.com/bounded-systems/front-desk-feed). Serves both the issue queue and the claims page — a claim is a fact the board already carries about a row, so splitting the hosts splits the question, not the source of truth. |
 | `PRS_FEED_URL` | var | The `front-desk-prs-public` feed, published by the same run. |
-| `CI_FEED_URL` | var | The `repo-standard-conformance` snapshot that `bounded-systems/.github` publishes daily. Rendered only as the overview's Repo health section. |
+| `CI_FEED_URL` | var | The `repo-standard-conformance` snapshot that `bounded-systems/.github` publishes daily. Rendered only as the overview's Repo health section. Not read when `DESK_REPO_HEALTH` is `0`. |
 | `DESK_LIMIT` | var | Rows the issue queue renders (default 25). |
-| `ISSUES_HOST`, `CLAIMS_HOST`, `PRS_HOST` | var | Override a hostname, for a preview or a rename. |
+| `DESK_HOST`, `ISSUES_HOST`, `CLAIMS_HOST`, `PRS_HOST` | var | Override a hostname, for a preview, a rename or another instance. Set to `""` and the host is not served: the other pages stop linking to it. |
+| `DESK_NAME`, `DESK_OWNER` | var | The page and app names (default `Front Desk`, `Bounded Systems`). |
+| `DESK_REPO_PREFIX` | var | The owner prefix row names are shortened by (default `bounded-systems/`). |
+| `FEED_NAME`, `PRS_FEED_NAME` | var | The `feed` names the pages require (default `front-desk-public`, `front-desk-prs-public`). Another instance names its own, so a wrong URL fails closed. |
+| `CI_SECTION_HOST` | var | The label of the Repo health section (default `github.com/bounded-systems/.github`). |
+| `SECURITY_CONTACT`, `SECURITY_POLICY` | var | The `Contact:` and `Policy:` lines of `/.well-known/security.txt`. |
+| `DESK_REPO_HEALTH` | var | `0` leaves out the overview's Repo health section; `CI_FEED_URL` is then not read. |
+| `DESK_READ_ONLY` | var | `1` turns off every write and every login-gated read (`/subscribe`, `/approval`, `/notify`, `/human`, `/login`, `/pending`, `/queue`, `/notify.js`). Those are bounded.tools surfaces: their passkey `rp.id` and keeper are bounded.tools names. |
+
+### Instances
+
+desk is a module with instances (`src/instance.js`). bounded.tools is the first, and every default above is what it has always run, so `wrangler.jsonc` here sets none of them. Another instance keeps its own wrangler config in its own repo: a **different Worker `name`** (the same name would replace this Worker), its own routes, its own feeds, `DESK_READ_ONLY = "1"`, and `main` pointing at this repo's `src/worker.js` at a pinned commit.
 | `VAPID_PUBLIC_KEY` | var | The public half of the Web Push signing key. Handed to the browser by `/notify.js`; without it `/subscribe` answers 503. |
 | `VAPID_SUBJECT` | var | The `mailto:` or `https:` contact a push service can reach. |
 | `VAPID_PRIVATE_KEY` | secret | The private half. Generated and stored by `deploy.yml`, never printed and never in this repo. |

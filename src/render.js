@@ -22,6 +22,7 @@
 import { LIGHT, DARK, vars } from "./palette.js";
 import { scaleVars } from "./scale.js";
 import { compress } from "./title.js";
+import { instance } from "./instance.js";
 
 /** The monospace stack every code-ish run on the page uses: one place to change it. */
 export const MONO = "ui-monospace,SFMono-Regular,Menlo,monospace";
@@ -146,7 +147,11 @@ function stamp(generatedAt, now, edgeTtlSeconds, what = "Board", extra = "") {
 const tile = (n, l) =>
   `<div class="tile"><div class="tile__n">${esc(n)}</div><div class="tile__l">${esc(l)}</div></div>`;
 
-const shortRepo = (r) => String(r).replace(/^bounded-systems\//, "");
+const shortRepo = (r) => {
+  const s = String(r);
+  const p = instance().repoPrefix;
+  return s.startsWith(p) ? s.slice(p.length) : s;
+};
 
 /** Text for assistive technology only — see `.visually-hidden` in STYLE. */
 const vh = (s) => `<span class="visually-hidden">${esc(s)}</span>`;
@@ -526,15 +531,26 @@ ${body}
  * is a plain block with no margin, padding or border, so nothing moves on screen.
  */
 function elsewhere(self) {
+  // A host this instance does not serve is not offered (instance.js).
+  const hosts = instance().hosts;
   const links = [
-    ["desk", "https://desk.bounded.tools", "everything at a glance"],
-    ["issues", "https://issues.bounded.tools", "what to pick up"],
-    ["claims", "https://claims.bounded.tools", "what is already taken"],
-    ["prs", "https://prs.bounded.tools", "what is awaiting a check"],
-  ].filter(([k]) => k !== self);
+    ["desk", "everything at a glance"],
+    ["issues", "what to pick up"],
+    ["claims", "what is already taken"],
+    ["prs", "what is awaiting a check"],
+  ].filter(([k]) => k !== self && hosts[k]);
+  if (!links.length) return "";
   return `<nav aria-label="Other boards"><p class="muted">Also: ${links
-    .map(([k, href, what]) => `<a href="${href}">${esc(k)}.bounded.tools</a> — ${esc(what)}`)
+    .map(([k, what]) => `<a href="https://${hosts[k]}">${esc(hosts[k])}</a> — ${esc(what)}`)
     .join("; ")}.</p></nav>`;
+}
+
+/** Where claimed work lives, or nothing when this instance serves no claims host. */
+function claimsPointer() {
+  const h = instance().hosts.claims;
+  return h
+    ? `<p class="muted">Work already spoken for is not listed here — it lives at <a href="https://${esc(h)}">${esc(h)}</a>.</p>`
+    : `<p class="muted">Work already spoken for is not listed here.</p>`;
 }
 
 // ── issues.bounded.tools ─────────────────────────────────────────────────────
@@ -598,7 +614,7 @@ export function renderIssues(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
   const description =
     "What is worth picking up next, ranked by the Front Desk board itself — the same projection a session reads before it claims work.";
   return page(
-    "Issues — Bounded Systems",
+    `Issues — ${instance().owner}`,
     description,
     `    <h1>Issues</h1>
     <p class="lede">${esc(description)}</p>
@@ -606,7 +622,7 @@ export function renderIssues(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
       ${issueTiles(d)}
       ${listHeading("Claimable issues")}
       ${issueRows(d)}
-      <footer>${issuesHeldBack(d)}<p class="muted">Work already spoken for is not listed here — it lives at <a href="https://claims.bounded.tools">claims.bounded.tools</a>.</p>${elsewhere("issues")}</footer>`,
+      <footer>${issuesHeldBack(d)}${claimsPointer()}${elsewhere("issues")}</footer>`,
     "",
     origin,
   );
@@ -634,7 +650,7 @@ export function renderClaims(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
         so the number only grows until someone drains it.</p>`
     : "";
   return page(
-    "Claims — Bounded Systems",
+    `Claims — ${instance().owner}`,
     description,
     `    <h1>Claims</h1>
     <p class="lede">${esc(description)}</p>
@@ -721,7 +737,7 @@ export function renderPrs(d, now = Date.now(), edgeTtlSeconds = 60, origin = nul
   // Shown even at zero, deliberately: `0 unknown` is positive evidence that the
   // rows WERE measured, and silence is indistinguishable from "not checked".
   return page(
-    "PRs — Bounded Systems",
+    `PRs — ${instance().owner}`,
     description,
     `    <h1>PRs</h1>
     <p class="lede">${esc(description)}</p>
@@ -833,11 +849,12 @@ function overviewSection(s, now) {
   const copy = SECTION_COPY[s.key] || { title: s.key, label: "", blurb: "", markerLabel: "", noun: "item" };
   // A section with no host of its own links wherever its feed lives (repo
   // health links to the snapshot itself until a `ci.` host exists).
-  const link = s.href || `https://${s.host}`;
+  // No href and no host: this instance serves no page for the section (instance.js).
+  const link = s.href || (s.host ? `https://${s.host}` : null);
   // The heading carries the id the <section> points at, so each section is a
   // NAMED landmark rather than three anonymous regions a reader has to count.
   const heading = `<div class="sec__head">
-        <h2 id="${esc(s.key)}-h"><a href="${esc(link)}">${esc(copy.title)}</a></h2>
+        <h2 id="${esc(s.key)}-h">${link ? `<a href="${esc(link)}">${esc(copy.title)}</a>` : esc(copy.title)}</h2>
         <p class="sec__n">${s.ok ? `${esc(s.count)} ${esc(copy.label)}` : "unreadable"}</p>
       </div>`;
 
@@ -850,7 +867,7 @@ function overviewSection(s, now) {
       ${heading}
       <div class="stamp stamp--stale">
         <strong>This section could not be read.</strong> It is not empty — the feed behind
-        <a href="${esc(link)}">${esc(s.host)}</a> did not answer in a way this page can stand behind,
+        ${link ? `<a href="${esc(link)}">${esc(s.host)}</a>` : "this section"} did not answer in a way this page can stand behind,
         so nothing is shown rather than a count that would be made up.
       </div>
       <p class="muted mono">${esc(s.reason)}</p>
@@ -889,7 +906,7 @@ function overviewSection(s, now) {
   // ranked, so their first rows are the alphabetically-first repositories and
   // the sentence says so. Issues is score-ranked and says nothing of the kind.
   const basis = s.key === "claims" || s.key === "prs" ? ", by repository" : "";
-  const more = !s.count
+  const more = !s.count || !link
     ? ""
     : s.count > s.items.length
       ? `<p class="muted sec__more">Showing the first ${esc(s.items.length)} of ${esc(s.count)}${basis} — the rest are at <a href="${esc(link)}">${esc(s.host)}</a>.</p>`
@@ -932,6 +949,8 @@ function overviewSection(s, now) {
  * plus a registered worker is the half that stands alone and is testable now.
  */
 function notifyOptIn() {
+  // A read-only instance serves no notify.js and takes no subscription (instance.js).
+  if (instance().readOnly) return "";
   return `<section class="notify" id="notify" hidden>
         <h2>Notifications</h2>
         <p class="muted" id="notify-state">Checking whether this browser can notify…</p>
@@ -972,7 +991,7 @@ export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60, origin 
         one that did not says so in its own words.</div>`;
 
   return page(
-    "Desk — Bounded Systems",
+    `Desk — ${instance().owner}`,
     description,
     `    <h1>Desk</h1>
     <p class="lede">${esc(description)}</p>
@@ -1252,7 +1271,7 @@ export function renderUnavailable(reason) {
  */
 export function renderOffline() {
   return page(
-    "Offline — Front Desk",
+    `Offline — ${instance().name}`,
     "The board could not be read because this device is offline.",
     `    <h1>Desk</h1>
       <div class="stamp stamp--stale"><strong>You are offline.</strong> This board is read live on
