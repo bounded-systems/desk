@@ -38,6 +38,8 @@ const scoreOf = (i) => {
  * as an empty list: "nothing claimable" and "the board could not be read" are
  * different sentences, and only one of them is ever true here.
  */
+import { instance } from "./instance.js";
+
 export class FeedError extends Error {}
 
 // ONE predicate for both pages: a row the issues page hides as claimed must be
@@ -78,7 +80,7 @@ function requireBoardFeed(feed, name, whatIsRendered) {
 export function select(feed, limit = DEFAULT_LIMIT) {
   requireBoardFeed(
     feed,
-    "front-desk-public",
+    instance().feeds.board,
     "The private projection carries private titles and must never be rendered here.",
   );
 
@@ -157,7 +159,7 @@ const isFinished = (i) => status(i) === "Done" || i.issue_state === "CLOSED";
 export function selectClaims(feed) {
   requireBoardFeed(
     feed,
-    "front-desk-public",
+    instance().feeds.board,
     "The private projection carries private titles and must never be rendered here.",
   );
 
@@ -221,7 +223,7 @@ export const CLAIM_STATES = ["compliant", "non_compliant", "not_measured", "pend
 export function selectPrs(feed) {
   requireBoardFeed(
     feed,
-    "front-desk-prs-public",
+    instance().feeds.prs,
     "Only the PR feed may be rendered here — any other feed is the wrong page's data.",
   );
 
@@ -375,7 +377,7 @@ export function selectOverview({ issues, claims, prs, ci }, head = OVERVIEW_HEAD
       : { key, host, ok: false, reason: outcome?.reason ?? "not read", count: null, items: [] };
 
   const sections = [
-    section("issues", "issues.bounded.tools", issues, (d) => ({
+    section("issues", instance().hosts.issues, issues, (d) => ({
       // The claimable count, not the board's Todo total: this row links to a page
       // that shows exactly these, and the two numbers must be the same number.
       count: d.withheld.claimable,
@@ -384,14 +386,14 @@ export function selectOverview({ issues, claims, prs, ci }, head = OVERVIEW_HEAD
         repo: i.repo, number: i.number, title: i.title, url: i.url, note: i.score.toFixed(2),
       })),
     })),
-    section("claims", "claims.bounded.tools", claims, (d) => ({
+    section("claims", instance().hosts.claims, claims, (d) => ({
       count: d.count,
       shown: d.items.length,
       items: d.items.slice(0, head).map((i) => ({
         repo: i.repo, number: i.number, title: i.title, url: i.url, note: i.status,
       })),
     })),
-    section("prs", "prs.bounded.tools", prs, (d) => ({
+    section("prs", instance().hosts.prs, prs, (d) => ({
       count: d.count,
       shown: d.items.length,
       items: d.items.slice(0, head).map((i) => ({
@@ -400,7 +402,9 @@ export function selectOverview({ issues, claims, prs, ci }, head = OVERVIEW_HEAD
     })),
     // Repo health (desk#81). No host of its own yet, so `href` points at the
     // snapshot; rows are repos, not issues, so they carry no number.
-    section("ci", CI_SECTION_HOST, ci, (d) => ({
+    // `ci === null` is an instance with no Repo health section at all (DESK_REPO_HEALTH
+    // "0", instance.js), which is not the same as a feed that could not be read.
+    ci === null ? null : section("ci", instance().ciSectionHost, ci, (d) => ({
       count: d.count,
       shown: d.items.length,
       href: d.href,
@@ -410,7 +414,7 @@ export function selectOverview({ issues, claims, prs, ci }, head = OVERVIEW_HEAD
         repo: i.repo, number: null, title: i.summary, url: i.url, note: String(i.findings.length),
       })),
     })),
-  ];
+  ].filter(Boolean);
 
   // The OLDEST readable stamp, not the newest. The page shows three feeds side
   // by side, and the only freshness claim true of all of them is the age of the
