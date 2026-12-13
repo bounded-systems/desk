@@ -131,6 +131,15 @@ This is also **not the whole board**. The public feed carries public rows by
 construction, so the page says it is showing the public feed rather than
 implying it shows everything.
 
+### Off Cloudflare
+
+`scripts/serve-local.mjs` serves the same Worker with `node:http`, for an instance on one
+machine behind its own gate (a tailnet desk behind tailnet identity). It reads the vars above
+from its environment, listens on `DESK_LISTEN` (default `127.0.0.1:8790`), and accepts
+`file:` feed URLs, read from disk on each request. Nothing selects or renders outside
+`src/worker.js`, so "claimable" means the same on every instance. Such an instance usually
+sets `DESK_PRIVATE=1` and `DESK_READ_ONLY=1`.
+
 ## Paths
 
 Every host serves these four; the first three over its own selection.
