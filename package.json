@@ -9,6 +9,7 @@
     "test": "node --test test/*.test.mjs",
     "test:layout": "node --test test/layout/*.test.mjs",
     "dev": "wrangler dev",
+    "serve:local": "node scripts/serve-local.mjs",
     "deploy": "wrangler deploy",
     "icons": "node scripts/make-icons.mjs",
     "tokens": "node scripts/make-tokens.mjs"

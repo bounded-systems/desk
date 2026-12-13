@@ -131,6 +131,21 @@ This is also **not the whole board**. The public feed carries public rows by
 construction, so the page says it is showing the public feed rather than
 implying it shows everything.
 
+### Off Cloudflare
+
+`scripts/serve-local.mjs` serves the same Worker with `node:http`, for an instance on one
+machine behind its own gate (a tailnet desk behind tailnet identity). It reads the vars above
+from its environment, listens on `DESK_LISTEN` (default `127.0.0.1:8790`), and accepts
+`file:` feed URLs, read from disk on each request. Nothing selects or renders outside
+`src/worker.js`, so "claimable" means the same on every instance. Such an instance usually
+sets `DESK_PRIVATE=1` and `DESK_READ_ONLY=1`.
+
+An instance with no project board (`DESK_BOARD=0`) gets its PR feed from
+`scripts/search-prs.mjs`: GitHub search queries (`DESK_PRS_QUERIES`, one per line) written as
+the instance's own `PRS_FEED_NAME`, atomically, to `DESK_PRS_OUT`. `DESK_GITHUB_API` points it
+at a caching proxy; `DESK_PRS_PUBLIC_ONLY=1` adds `is:public` to every query and refuses to
+write if any row says its repository is private. The script's header lists every variable.
+
 ## Paths
 
 Every host serves these four; the first three over its own selection.
