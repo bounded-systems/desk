@@ -115,4 +115,23 @@ test("the bounded.tools instance is not read-only", async () => {
   assert.equal(fromEnv({ DESK_READ_ONLY: "1" }).readOnly, true);
   assert.equal(DEFAULTS.repoHealth, true);
   assert.equal(fromEnv({ DESK_REPO_HEALTH: "0" }).repoHealth, false);
+  assert.equal(DEFAULTS.board, true);
+  assert.equal(fromEnv({ DESK_BOARD: "0" }).board, false);
+});
+
+test("an instance with no board shows its PRs and never reads FEED_URL", async () => {
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    asked.push(String(url));
+    return new Response(JSON.stringify(PRS), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const env = { ...PERSON, DESK_BOARD: "0", FEED_URL: "" };
+  const res = await get("/board.json", env);
+  assert.equal(res.status, 200);
+  const overview = await res.json();
+  assert.deepEqual(overview.sections.map((s) => s.key), ["prs"]);
+  assert.ok(!asked.some((u) => u.includes("board")), "the board feed is not fetched");
+  const page = await get("/", env);
+  assert.equal(page.status, 200);
+  assert.ok((await page.text()).includes("a change"));
 });

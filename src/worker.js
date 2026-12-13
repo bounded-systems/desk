@@ -1478,7 +1478,9 @@ const router = {
       // maintainer decision (see site#241), so they arrive as configuration and
       // an absent one is reported rather than guessed at.
       const [board, prsFeed, ciFeed] = await Promise.all([
-        readFeed(env.FEED_URL, "FEED_URL"),
+        // DESK_BOARD="0": an instance with no board has no issue or claims
+        // section, so FEED_URL is not read and cannot fail the page.
+        !instance().board ? null : readFeed(env.FEED_URL, "FEED_URL"),
         readFeed(env.PRS_FEED_URL, "PRS_FEED_URL"),
         // Repo health (desk#81): the conformance snapshot the standard's own
         // repo publishes. Fails closed per section like the other two. An instance
@@ -1488,8 +1490,8 @@ const router = {
       // Both issue-side sections read the SAME feed — one origin read, and the
       // two pages can never disagree about which snapshot they are describing.
       const overview = selectOverview({
-        issues: selected(board, (f) => select(f, limit)),
-        claims: selected(board, selectClaims),
+        issues: board === null ? null : selected(board, (f) => select(f, limit)),
+        claims: board === null ? null : selected(board, selectClaims),
         prs: selected(prsFeed, selectPrs),
         ci: ciFeed === null ? null : selected(ciFeed, selectCi),
       });
