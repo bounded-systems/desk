@@ -15,6 +15,7 @@ const HOST = "desk.robertdelanghe.dev";
 const ORIGIN = `https://${HOST}`;
 const OWNER = OWNERS[HOST];
 
+const ENROL = "claim-ticket-7Hq2";
 const ENV = (extra = {}) => ({
   DESK_NAME: "Desk",
   DESK_OWNER: "Robert DeLanghe",
@@ -33,6 +34,8 @@ const ENV = (extra = {}) => ({
   ME_SESSION_SECRET: "s".repeat(48),
   GITHUB_APP_CLIENT_ID: "Iv23test",
   GITHUB_APP_CLIENT_SECRET: "secret",
+  ME_ENROL_CODE: ENROL,
+  ME_ENROL_ISSUED_AT: String(Date.now()),
   ...extra,
 });
 
@@ -84,8 +87,9 @@ const post = (path, cookie, body, origin = ORIGIN) =>
     body: JSON.stringify(body || {}),
   });
 
-async function passkey(env, cookie, auth) {
-  const s = await (await handleMe(post("/me/passkey/start", cookie), env)).json();
+async function passkey(env, cookie, auth, enrolCode = ENROL) {
+  const s = await (await handleMe(post("/me/passkey/start", cookie, { enrolCode }), env)).json();
+  if (!s.ceremonyId) return Response.json(s, { status: 403 });
   const made = s.mode === "create" ? await auth.register(s.challenge) : await auth.assert(s.challenge);
   return handleMe(post("/me/passkey/finish", cookie, { ceremonyId: s.ceremonyId, ...made }), env);
 }
@@ -204,6 +208,53 @@ test("once a passkey exists, a new GitHub session must assert it and cannot enro
   const refused = await handleMe(post("/me/passkey/finish", second, { ceremonyId: s.ceremonyId, ...wrong }), env);
   assert.equal(refused.status, 403);
   assert.equal((await passkey(env, second, auth)).status, 200);
+  reset();
+});
+
+test("the first passkey needs the enrol code: none, wrong, or expired is refused", async () => {
+  for (const [env, code] of [
+    [ENV(), undefined],
+    [ENV(), ""],
+    [ENV(), "claim-ticket-7Hq3"],
+    [ENV({ ME_ENROL_ISSUED_AT: String(Date.now() - 60 * 60 * 1000 - 1) }), ENROL],
+    [ENV({ ME_ENROL_CODE: "" }), ENROL],
+  ]) {
+    const cookie = cookieFrom(await signInWithGithub(env, github()), SESSION_COOKIE);
+    const res = await handleMe(post("/me/passkey/start", cookie, code === undefined ? {} : { enrolCode: code }), env);
+    assert.equal(res.status, 403, String(code));
+    assert.equal([...env.ME.map.keys()].filter((k) => k.startsWith("me-cer:")).length, 0);
+  }
+  reset();
+});
+
+test("an enrol code works once: after a passkey is revoked it cannot enrol another", async () => {
+  const env = ENV();
+  const cookie = cookieFrom(await signInWithGithub(env, github()), SESSION_COOKIE);
+  assert.equal((await passkey(env, cookie, await makeAuthenticator({ rpId: HOST }))).status, 200);
+  // Take every credential away: enrolment is open again, but the code is spent.
+  for (const k of [...env.ME.map.keys()]) if (!k.startsWith("me:enrol-used:")) env.ME.map.delete(k);
+  const again = cookieFrom(await signInWithGithub(env, github()), SESSION_COOKIE);
+  const res = await handleMe(post("/me/passkey/start", again, { enrolCode: ENROL }), env);
+  assert.equal(res.status, 403);
+  assert.match((await res.json()).error, /used/);
+  reset();
+});
+
+test("two tabs racing one enrol code: the second finish is refused", async () => {
+  const env = ENV();
+  const gh = github();
+  const a = cookieFrom(await signInWithGithub(env, gh), SESSION_COOKIE);
+  const b = cookieFrom(await signInWithGithub(env, gh), SESSION_COOKIE);
+  const sa = await (await handleMe(post("/me/passkey/start", a, { enrolCode: ENROL }), env)).json();
+  const sb = await (await handleMe(post("/me/passkey/start", b, { enrolCode: ENROL }), env)).json();
+  const auth = await makeAuthenticator({ rpId: HOST });
+  const ok = await handleMe(post("/me/passkey/finish", a, { ceremonyId: sa.ceremonyId, ...(await auth.register(sa.challenge)) }), env);
+  assert.equal(ok.status, 200);
+  // Drop the credential so only the spent code stands in the way.
+  for (const k of [...env.ME.map.keys()]) if (k.startsWith("me-cred:")) env.ME.map.delete(k);
+  const other = await makeAuthenticator({ rpId: HOST });
+  const no = await handleMe(post("/me/passkey/finish", b, { ceremonyId: sb.ceremonyId, ...(await other.register(sb.challenge)) }), env);
+  assert.equal(no.status, 403);
   reset();
 });
 

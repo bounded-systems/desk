@@ -17,8 +17,10 @@
 //      so a token from another App cannot pass. The App is private (`public: false`
 //      in its manifest), so it cannot be installed on any other account.
 //   2. A passkey, rp.id = the instance's own host. The FIRST passkey is enrolled
-//      only inside a session that has just passed (1). That replaces the keeper
-//      grant login.js waits on. Once one exists, sign-in asks for an assertion and
+//      only inside a session that has just passed (1) AND with the one-time enrol
+//      code (ME_ENROL_CODE) that bdelanghe/infra's create-app run printed for the
+//      App's creator: valid one hour from ME_ENROL_ISSUED_AT, used once. A GitHub
+//      sign-in alone never enrols. That replaces the keeper grant login.js waits on. Once one exists, sign-in asks for an assertion and
 //      never enrols again from the web. A lost passkey is removed machine-side.
 //
 // Nothing App-specific is a literal: the client id and secret are Worker
@@ -264,17 +266,50 @@ function sameOrigin(request, cfg) {
   return request.headers.get("origin") === cfg.origin;
 }
 
+/** The first passkey's one-time enrol code: one hour from issue, used once. */
+export const ENROL_TTL_MS = 60 * 60 * 1000;
+const ENROL_USED_PREFIX = "me:enrol-used:";
+
+async function sha256Hex(text) {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode(String(text))));
+  return Array.from(d, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/** The enrol code's hash if `given` is the live, unused code; otherwise why not. */
+async function enrolCheck(env, given, now) {
+  if (!env.ME_ENROL_CODE) return { why: "no enrol code is configured; enrolment is closed" };
+  const issued = Number(env.ME_ENROL_ISSUED_AT);
+  if (!Number.isFinite(issued) || now < issued || now >= issued + ENROL_TTL_MS) return { why: "the enrol code has expired" };
+  if (typeof given !== "string" || given.length === 0) return { why: "the first passkey needs the enrol code" };
+  const [want, got] = await Promise.all([sha256Hex(env.ME_ENROL_CODE), sha256Hex(given)]);
+  if (want !== got) return { why: "wrong enrol code" };
+  if (await env.ME.get(ENROL_USED_PREFIX + want)) return { why: "that enrol code has been used" };
+  return { hash: want };
+}
+
 async function passkeyStart(request, env, cfg, now) {
   if (!sameOrigin(request, cfg)) return jsonOut({ error: "cross-origin" }, 403);
   const sess = await currentSession(request, env, now);
   if (!sess) return jsonOut({ error: "sign in with GitHub first" }, 401);
+  let body = {};
+  try {
+    body = (await request.json()) || {};
+  } catch {
+    body = {};
+  }
   const live = await credentials(env.ME, cfg.rpId);
   const mode = live.length === 0 ? "create" : "get";
+  let enrolHash = null;
+  if (mode === "create") {
+    const ok = await enrolCheck(env, body.enrolCode, now);
+    if (!ok.hash) return jsonOut({ error: ok.why }, 403);
+    enrolHash = ok.hash;
+  }
   const ceremonyId = randomB64(16);
   const challenge = randomB64(32);
   await env.ME.put(
     CER_PREFIX + ceremonyId,
-    JSON.stringify({ mode, challenge, sid: sess.sid, exp: now + CEREMONY_TTL_SECONDS * 1000 }),
+    JSON.stringify({ mode, challenge, sid: sess.sid, enrolHash, exp: now + CEREMONY_TTL_SECONDS * 1000 }),
     { expirationTtl: CEREMONY_TTL_SECONDS },
   );
   const value = { mode, ceremonyId, challenge, rpId: cfg.rpId, userVerification: "required" };
@@ -310,6 +345,10 @@ async function passkeyFinish(request, env, cfg, now) {
     // Enrolment is gated twice: this session passed GitHub, and no passkey exists
     // yet. Re-checked here, since another tab may have enrolled in between.
     if ((await credentials(env.ME, cfg.rpId)).length !== 0) return jsonOut({ error: "a passkey is already enrolled" }, 409);
+    // The enrol code was checked at start; it may have been spent since by another tab.
+    if (!cer.enrolHash || (await env.ME.get(ENROL_USED_PREFIX + cer.enrolHash))) {
+      return jsonOut({ error: "that enrol code has been used" }, 403);
+    }
     const attestationObject = bytes(body.attestationObject);
     const clientDataJSON = bytes(body.clientDataJSON);
     if (!attestationObject || !clientDataJSON) return jsonOut({ error: "attestationObject and clientDataJSON must be base64url" }, 400);
@@ -333,6 +372,7 @@ async function passkeyFinish(request, env, cfg, now) {
         enrolledBy: { githubUserId: sess.userId, installationId: sess.installationId },
       }),
     );
+    await env.ME.put(ENROL_USED_PREFIX + cer.enrolHash, String(now));
   } else {
     const authenticatorData = bytes(body.authenticatorData);
     const clientDataJSON = bytes(body.clientDataJSON);
@@ -467,6 +507,7 @@ ${why ? `<p class="why" role="alert">${esc(why)}</p>` : ""}
 function passkeyPage(cfg) {
   return shell(`${instance().name}: private view`, `<h1>Private view</h1>
 <p>GitHub says you are ${esc(cfg.owner.login)}. Finish with your passkey.</p>
+<p><label>Enrol code, only for your first passkey <input id="enrol" autocomplete="one-time-code" spellcheck="false"></label></p>
 <p><button id="passkey" type="button">Use passkey</button></p>
 <p class="why" id="status" role="status"></p>
 <script src="/me.js"></script>`);
@@ -499,7 +540,7 @@ export const ME_JS = `(() => {
   };
   document.getElementById("passkey").addEventListener("click", async () => {
     try {
-      const o = await post("/me/passkey/start");
+      const o = await post("/me/passkey/start", { enrolCode: document.getElementById("enrol").value.trim() });
       let out;
       if (o.mode === "create") {
         const c = await navigator.credentials.create({ publicKey: {

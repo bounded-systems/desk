@@ -114,6 +114,8 @@ back to something weaker.
 | `ME_SESSION_SECRET` | secret | Signs the `/me` session cookie and encrypts the stored GitHub user token. Needed with `DESK_LOGIN`. |
 | `GITHUB_APP_CLIENT_ID` | secret | The desk GitHub App's client id, written by its manifest ceremony. Needed with `DESK_LOGIN`. |
 | `GITHUB_APP_CLIENT_SECRET` | secret | That App's client secret, written by the same ceremony, machine-side. Needed with `DESK_LOGIN`. |
+| `ME_ENROL_CODE` | secret | One-time enrol code, made by the same ceremony and shown to the App's creator as a claim ticket. The first passkey needs it on top of the GitHub sign-in; it works once. Without it, enrolment is closed. |
+| `ME_ENROL_ISSUED_AT` | secret | When that code was made, in epoch milliseconds. The code expires one hour later. |
 | `DESK_REPO_HEALTH` | var | `0` leaves out the overview's Repo health section; `CI_FEED_URL` is then not read. |
 | `DESK_READ_ONLY` | var | `1` turns off every write and every login-gated read (`/subscribe`, `/approval`, `/notify`, `/human`, `/login`, `/pending`, `/queue`, `/notify.js`). Those are bounded.tools surfaces: their passkey `rp.id` and keeper are bounded.tools names. |
 
