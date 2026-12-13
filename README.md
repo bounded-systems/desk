@@ -110,7 +110,7 @@ back to something weaker.
 | `DESK_BOARD` | var | `0` leaves out the overview's issue queue and claims sections, for an owner with no readable board; `FEED_URL` is then not read. |
 | `DESK_PRIVATE` | var | `1` marks every page and JSON `private, no-store`, for an instance whose rows not everyone may see. |
 | `DESK_LOGIN` | var | `github-app` turns on `/me` (src/me.js): the owner's private view on a public instance, behind GitHub App user sign-in (numeric user id and an installation on that account) plus a passkey. Only for a host in `RP_IDS`/`OWNERS`; anywhere else `/me` is a 404. `DESK_READ_ONLY` is unchanged by it. |
-| `ME` | KV binding | `/me`'s sessions, OAuth states, passkey ceremonies and the enrolled passkey. Needed with `DESK_LOGIN`. |
+| `ME` | Durable Object binding (class `MeStore`, SQLite; a KV namespace also works) | `/me`'s sessions, OAuth states, passkey ceremonies and the enrolled passkey. Needed with `DESK_LOGIN`. |
 | `ME_SESSION_SECRET` | secret | Signs the `/me` session cookie and encrypts the stored GitHub user token. Needed with `DESK_LOGIN`. |
 | `GITHUB_APP_CLIENT_ID` | secret | The desk GitHub App's client id, written by its manifest ceremony. Needed with `DESK_LOGIN`. |
 | `GITHUB_APP_CLIENT_SECRET` | secret | That App's client secret, written by the same ceremony, machine-side. Needed with `DESK_LOGIN`. |

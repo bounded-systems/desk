@@ -1552,3 +1552,6 @@ export default {
     return out;
   },
 };
+
+// The private view's Durable Object (bound as ME where /me is switched on).
+export { MeStore } from "./me-store.js";

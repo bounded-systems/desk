@@ -46,6 +46,7 @@
 import { b64url, verifyAssertion, verifyRegistration } from "./webauthn.js";
 import { listKeys } from "./kv.js";
 import { instance } from "./instance.js";
+import { meStore } from "./me-store.js";
 
 /** Instance host → rp.id. Literal, for the reason in the header. */
 export const RP_IDS = Object.freeze({
@@ -526,12 +527,14 @@ export const ME_JS = `(() => {
 /** Is this path one of /me's? The Worker routes it here before anything else. */
 export const isMePath = (path) => path === "/me" || path === "/me.js" || path.startsWith("/me/");
 
-export async function handleMe(request, env, { now = Date.now(), fetchImpl = fetch } = {}) {
+export async function handleMe(request, rawEnv, { now = Date.now(), fetchImpl = fetch } = {}) {
   const url = new URL(request.url);
-  const cfg = meConfig(env, url.hostname);
+  const cfg = meConfig(rawEnv, url.hostname);
   if (!cfg) return notFound();
-  const missing = deployed(env);
+  const missing = deployed(rawEnv);
   if (missing) return jsonOut({ error: `the private view is not configured: ${missing.join(", ")}` }, 503);
+  // ME is a Durable Object namespace in production (see me-store.js); KV-shaped either way.
+  const env = { ...rawEnv, ME: meStore(rawEnv.ME) };
   const { pathname: path } = url;
   const m = request.method;
 
