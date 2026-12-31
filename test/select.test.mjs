@@ -186,15 +186,6 @@ test("selectClaims keeps only claimed rows", () => {
   assert.deepEqual(r.items.map((i) => i.number), [1]);
 });
 
-// select() hides any truthy `claimed` from the issues page, so selectClaims must
-// list the same rows: with `=== true` here a row with `claimed: "yes"` was on no
-// page at all.
-test("a truthy non-boolean claimed is on the claims page, since the issues page hides it", () => {
-  const odd = item({ number: 7, claimed: "yes" });
-  assert.equal(select(feed([odd])).items.length, 0, "hidden from issues");
-  assert.deepEqual(selectClaims(feed([odd])).items.map((i) => i.number), [7]);
-});
-
 // A claim on finished work is a record, not a reservation — and the two ways a
 // row can be finished are checked independently BECAUSE they disagree: a row can
 // be closed on GitHub before the board sweep moves it to Done.
@@ -368,30 +359,6 @@ test("the overview's age is the OLDEST readable stamp, not the newest", () => {
     ci: ok(selectCi(ciFeed([], { generated_at: "2026-08-26T10:00:00Z" }))),
   });
   assert.equal(r.generated_at, "2026-08-25T10:00:00Z");
-});
-
-// Repo health is a DAILY snapshot and the page stamp is judged against the
-// hourly lane. Live on 2026-12-09 the three board feeds were 11 hours old and
-// the front door said 23, because the daily snapshot was the minimum; an hour
-// later it would have said the hourly lane had stopped.
-test("the daily repo-health snapshot does not set the overview's age", () => {
-  const r = selectOverview({
-    issues: ok(select(feed([], { generated_at: "2026-12-09T07:02:19Z" }))),
-    claims: ok(selectClaims(feed([], { generated_at: "2026-12-09T07:02:19Z" }))),
-    prs: ok(selectPrs(prFeed([], { generated_at: "2026-12-09T07:02:19Z" }))),
-    ci: ok(selectCi(ciFeed([], { generated_at: "2026-12-08T19:07:41Z" }))),
-  });
-  assert.equal(r.generated_at, "2026-12-09T07:02:19Z");
-  // The section still carries its own stamp, for the renderer to date it with.
-  assert.equal(r.sections.find((s) => s.key === "ci").generated_at, "2026-12-08T19:07:41Z");
-});
-
-test("an overview where only repo health answered states no board age", () => {
-  const r = selectOverview({
-    issues: bad("x"), claims: bad("x"), prs: bad("x"),
-    ci: ok(selectCi(ciFeed([], { generated_at: "2026-12-08T19:07:41Z" }))),
-  });
-  assert.equal(r.generated_at, null);
 });
 
 test("an overview with nothing readable states no age rather than inventing one", () => {

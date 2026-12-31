@@ -38,13 +38,7 @@ const scoreOf = (i) => {
  * as an empty list: "nothing claimable" and "the board could not be read" are
  * different sentences, and only one of them is ever true here.
  */
-import { instance } from "./instance.js";
-
 export class FeedError extends Error {}
-
-// ONE predicate for both pages: a row the issues page hides as claimed must be
-// the row the claims page lists, or it is on neither.
-const isClaimed = (i) => Boolean(i.claimed);
 
 /** The shared guard: this must be the public board feed, and it must be dateable. */
 function requireBoardFeed(feed, name, whatIsRendered) {
@@ -80,13 +74,13 @@ function requireBoardFeed(feed, name, whatIsRendered) {
 export function select(feed, limit = DEFAULT_LIMIT) {
   requireBoardFeed(
     feed,
-    instance().feeds.board,
+    "front-desk-public",
     "The private projection carries private titles and must never be rendered here.",
   );
 
   const items = Array.isArray(feed.items) ? feed.items : [];
   const todo = items.filter((i) => status(i) === "Todo");
-  const unclaimed = todo.filter((i) => !isClaimed(i));
+  const unclaimed = todo.filter((i) => !i.claimed);
   const issues = unclaimed.filter((i) => i.type === "Issue");
   const ranked = issues
     .filter((i) => scoreOf(i) !== null)
@@ -159,12 +153,12 @@ const isFinished = (i) => status(i) === "Done" || i.issue_state === "CLOSED";
 export function selectClaims(feed) {
   requireBoardFeed(
     feed,
-    instance().feeds.board,
+    "front-desk-public",
     "The private projection carries private titles and must never be rendered here.",
   );
 
   const items = Array.isArray(feed.items) ? feed.items : [];
-  const claimed = items.filter(isClaimed);
+  const claimed = items.filter((i) => i.claimed === true);
   const live = claimed.filter((i) => !isFinished(i));
   const sorted = [...live].sort(
     (a, b) =>
@@ -194,6 +188,16 @@ export function selectClaims(feed) {
 }
 
 /**
+ * Reduce the PR feed to the list prs.bounded.tools renders (#480/#713).
+ *
+ * No ranking and no limit: the feed lists changes awaiting a check, the board
+ * does not rank them, and inventing an order beyond "newest first per repo"
+ * would be inventing a ranking. The upstream filter already reduced the feed
+ * to OPEN PRs in public repos; this guard exists so a misconfigured URL —
+ * the desk feed above all, whose rows this page must never present as PRs —
+ * fails closed rather than rendering the wrong feed.
+ */
+/**
  * The claim-compliance states a PR row can be in, from the `pr-claim` gate
  * (`.github-private`#723) as published by `front-desk-feed`#7.
  *
@@ -210,20 +214,10 @@ export function selectClaims(feed) {
  */
 export const CLAIM_STATES = ["compliant", "non_compliant", "not_measured", "pending", "unknown"];
 
-/**
- * Reduce the PR feed to the list prs.bounded.tools renders (#480/#713).
- *
- * No ranking and no limit: the feed lists changes awaiting a check, the board
- * does not rank them, and inventing an order beyond "newest first per repo"
- * would be inventing a ranking. The upstream filter already reduced the feed
- * to OPEN PRs in public repos; this guard exists so a misconfigured URL —
- * the desk feed above all, whose rows this page must never present as PRs —
- * fails closed rather than rendering the wrong feed.
- */
 export function selectPrs(feed) {
   requireBoardFeed(
     feed,
-    instance().feeds.prs,
+    "front-desk-prs-public",
     "Only the PR feed may be rendered here — any other feed is the wrong page's data.",
   );
 
@@ -377,8 +371,7 @@ export function selectOverview({ issues, claims, prs, ci }, head = OVERVIEW_HEAD
       : { key, host, ok: false, reason: outcome?.reason ?? "not read", count: null, items: [] };
 
   const sections = [
-    // `issues`/`claims` null is an instance with no board (DESK_BOARD "0").
-    issues === null ? null : section("issues", instance().hosts.issues, issues, (d) => ({
+    section("issues", "issues.bounded.tools", issues, (d) => ({
       // The claimable count, not the board's Todo total: this row links to a page
       // that shows exactly these, and the two numbers must be the same number.
       count: d.withheld.claimable,
@@ -387,14 +380,14 @@ export function selectOverview({ issues, claims, prs, ci }, head = OVERVIEW_HEAD
         repo: i.repo, number: i.number, title: i.title, url: i.url, note: i.score.toFixed(2),
       })),
     })),
-    claims === null ? null : section("claims", instance().hosts.claims, claims, (d) => ({
+    section("claims", "claims.bounded.tools", claims, (d) => ({
       count: d.count,
       shown: d.items.length,
       items: d.items.slice(0, head).map((i) => ({
         repo: i.repo, number: i.number, title: i.title, url: i.url, note: i.status,
       })),
     })),
-    section("prs", instance().hosts.prs, prs, (d) => ({
+    section("prs", "prs.bounded.tools", prs, (d) => ({
       count: d.count,
       shown: d.items.length,
       items: d.items.slice(0, head).map((i) => ({
@@ -403,9 +396,7 @@ export function selectOverview({ issues, claims, prs, ci }, head = OVERVIEW_HEAD
     })),
     // Repo health (desk#81). No host of its own yet, so `href` points at the
     // snapshot; rows are repos, not issues, so they carry no number.
-    // `ci === null` is an instance with no Repo health section at all (DESK_REPO_HEALTH
-    // "0", instance.js), which is not the same as a feed that could not be read.
-    ci === null ? null : section("ci", instance().ciSectionHost, ci, (d) => ({
+    section("ci", CI_SECTION_HOST, ci, (d) => ({
       count: d.count,
       shown: d.items.length,
       href: d.href,
@@ -415,23 +406,14 @@ export function selectOverview({ issues, claims, prs, ci }, head = OVERVIEW_HEAD
         repo: i.repo, number: null, title: i.summary, url: i.url, note: String(i.findings.length),
       })),
     })),
-  ].filter(Boolean);
+  ];
 
   // The OLDEST readable stamp, not the newest. The page shows three feeds side
   // by side, and the only freshness claim true of all of them is the age of the
   // stalest one — quoting the newest would let a live PR feed vouch for a board
   // projection that stopped yesterday.
-  //
-  // OF THE BOARD FEEDS ONLY. Repo health is a DAILY snapshot (one per 24.48h,
-  // measured), and the page stamp is judged against the hourly lane: past 2h it
-  // says "behind", past 24h it says the hourly lane stopped. With the daily
-  // snapshot in this minimum it was the oldest feed nearly always, so the front
-  // door read "behind" all day and raised the stopped-lane alarm every day the
-  // daily run landed a minute late — about a lane that was publishing. The
-  // section keeps its own `generated_at`, and the renderer dates it there
-  // against its own cadence.
   const stamps = sections
-    .filter((s) => s.ok && s.generated_at && s.key !== "ci")
+    .filter((s) => s.ok && s.generated_at)
     .map((s) => Date.parse(s.generated_at))
     .filter((t) => !Number.isNaN(t));
 

@@ -44,7 +44,6 @@
 // #74 put it behind desk login, by any anonymous caller), and reading the whole
 // corpus to name one question grew that cost with every question ever asked.
 import { oldestOpenQuestion } from "./questions.js";
-import { listKeys } from "./kv.js";
 
 /** Matches the keeper's ceremony window: an approval nobody can act on is not pending. */
 export const APPROVAL_TTL_SECONDS = 900;
@@ -82,14 +81,7 @@ export function ceremonyIdFrom(url) {
   if (u.protocol !== "https:" || u.hostname !== "keeper.bounded.tools") return null;
   const m = /^\/a\/([^/]+)$/.exec(u.pathname);
   if (!m) return null;
-  // `new URL` keeps a broken escape (`%E0%A4%A`) in the pathname, and decoding
-  // it throws. That is not an approval URL, so it gets the same null.
-  let id;
-  try {
-    id = decodeURIComponent(m[1]);
-  } catch {
-    return null;
-  }
+  const id = decodeURIComponent(m[1]);
   return RE_CEREMONY_ID.test(id) ? id : null;
 }
 
@@ -125,9 +117,7 @@ function parse(raw) {
   if (!raw) return null;
   try {
     const a = JSON.parse(raw);
-    // Re-checked on the way out, as worker.js does for /queue: this url is opened
-    // on tap, and the legacy slot predates the path check in validateApproval.
-    if (!a || typeof a.url !== "string" || !ceremonyIdFrom(a.url)) return null;
+    if (!a || typeof a.url !== "string") return null;
     return { kind: "approval", title: a.title, body: a.body, url: a.url, at: a.at };
   } catch {
     // Unparseable is treated as absent rather than thrown: a bad record must not
@@ -150,10 +140,15 @@ function parse(raw) {
 export async function pendingApprovals(kv) {
   if (!kv) return [];
   const out = [];
-  for await (const { name } of listKeys(kv, PREFIX)) {
-    const a = parse(await kv.get(name));
-    if (a) out.push(a);
-  }
+  let cursor;
+  do {
+    const page = await kv.list({ prefix: PREFIX, cursor });
+    for (const { name } of page.keys) {
+      const a = parse(await kv.get(name));
+      if (a) out.push(a);
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
 
   const legacy = parse(await kv.get(LEGACY_KEY));
   if (legacy && !out.some((a) => a.url === legacy.url)) out.push(legacy);

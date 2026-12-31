@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  renderIssues, renderClaims, renderPrs, renderOverview, renderUnavailable, renderQueue,
+  renderIssues, renderClaims, renderPrs, renderOverview, renderUnavailable,
 } from "../src/render.js";
 import { selectPrs } from "../src/select.js";
 import { readFile } from "node:fs/promises";
@@ -64,17 +64,6 @@ const whereText = (html) => {
   return m ? m[1].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim() : null;
 };
 
-// The where-line as it reaches the ACCESSIBLE NAME: the aria-hidden separators
-// removed whole, the visually-hidden text kept. No whitespace is added between
-// elements, because inline text is joined as-is — which is the defect #114 was:
-// with the `·` hidden and nothing in its place, this read "prxissue 434".
-const whereName = (html) => {
-  const m = /<span class="row__where">([\s\S]*?)<\/span>\s*<\/a>/.exec(html);
-  return m
-    ? m[1].replace(/<span aria-hidden="true">[^<]*<\/span>/g, "").replace(/<[^>]*>/g, "").trim()
-    : null;
-};
-
 test("fresh: names the cache window without overclaiming what it bounds", () => {
   const html = renderIssues(board(), FRESH, 60);
   assert.match(html, /up to 60s/);
@@ -119,23 +108,6 @@ test("the bands do not overlap — exactly one applies at any age", () => {
   }
 });
 
-// A stamp ahead of the clock gives a NEGATIVE age, which is neither behind nor
-// stale — so a far-future generated_at (clock skew, a bad feed) read as fresh
-// indefinitely, on the page whose whole job is to say when it is not.
-test("a generated_at in the future is not fresh", () => {
-  const farFuture = Date.parse("2026-08-25T12:00:00Z") - 3 * 36e5; // stamp is 3h ahead of now
-  const html = renderIssues(board(), farFuture, 60);
-  assert.notEqual(banner(html), "", "a future stamp must not render the plain fresh band");
-  assert.match(html, /data-freshness="future"/);
-  assert.match(html, /in the future/);
-  assert.doesNotMatch(html, /less than a minute ago/);
-});
-
-test("a few minutes of clock skew still reads fresh", () => {
-  const skewed = Date.parse("2026-08-25T12:00:00Z") - 2 * 60000; // stamp 2m ahead of now
-  assert.equal(banner(renderIssues(board(), skewed, 60)), "");
-});
-
 test("reports everything held back", () => {
   const html = renderIssues(board(), AT, 60);
   assert.match(html, /3 pull request\(s\)/);
@@ -158,49 +130,17 @@ test("the unavailable page is not the empty-board page", () => {
 
 test("escapes feed-supplied text", () => {
   const html = renderIssues(board({
-    items: [{ repo: "r<b>", number: '1<i>', title: '<script>x</script>', url: 'https://e/"1', score: 1, labels: [] }],
+    items: [{ repo: "r", number: 1, title: '<script>x</script>', url: 'https://e/"1', score: 1, labels: [] }],
   }), AT, 60);
   assert.doesNotMatch(html, /<script>x<\/script>/);
   assert.match(html, /&lt;script&gt;/);
-  // The ATTRIBUTE context, which the title assertions above never touch: the
-  // quote must leave as &quot; inside the href, not close it.
-  assert.ok(html.includes('href="https://e/&quot;1"'), "the url is escaped inside the href");
-  assert.ok(!html.includes('https://e/"1'), "a raw quote after the url would end the attribute early");
-  assert.ok(!html.includes("<b>") && !html.includes("<i>"), "repo and number are escaped");
-  assert.match(html, /r&lt;b&gt;/);
-  assert.match(html, /1&lt;i&gt;/);
-});
-
-// esc() stops attribute breakout but not the SCHEME: a javascript:, data: or
-// protocol-relative url from a bad feed used to become a live href.
-test("a feed url that is not https never becomes a link", () => {
-  for (const bad of ["javascript:alert(1)", "data:text/html,x", "//evil.example/x", "http://e/1", "  javascript:alert(1)"]) {
-    const html = renderIssues(board({
-      items: [{ repo: "r", number: 1, title: "t", url: bad, score: 1, labels: [] }],
-    }), AT, 60);
-    assert.doesNotMatch(html, /<a class="row__link"/, `${bad} must not be linked`);
-    assert.match(html, /<span class="row__title">t<\/span>/, "the row is still shown, as text");
-  }
-  const ok = renderIssues(board(), AT, 60);
-  assert.match(ok, /<a class="row__link" href="https:\/\/e\/1">/);
-});
-
-test("the approval queue does not link a non-https url", () => {
-  const html = renderQueue({ kind: "queue", approvals: [{ title: "a", body: "b", at: "t", url: "javascript:alert(1)" }] });
-  assert.doesNotMatch(html, /href="javascript:/);
-  const ok = renderQueue({ kind: "queue", approvals: [{ title: "a", body: "b", at: "t", url: "https://k.example/x" }] });
-  assert.match(ok, /href="https:\/\/k\.example\/x"/);
 });
 
 // ── the issue queue references neither PRs nor claims (#480/#713, #7) ────────
 
 test("the queue renders no PR tile — PRs live on their own page", () => {
   const html = renderIssues(board({ withheld: { todo_total: 10, claimed: 2, pull_requests: 0, unscored: 0, beyond_limit: 0 } }), AT, 60);
-  // Was /PRs \(not claimable\)/, a string nothing in src emits, so it could not
-  // fail. Read the tile labels that ARE rendered and assert the exact set.
-  const labels = [...html.matchAll(/<div class="tile__l">([^<]*)<\/div>/g)].map((m) => m[1]);
-  assert.deepEqual(labels, ["shown", "claimable"]);
-  assert.ok(!labels.some((l) => /\bPRs?\b|pull request/i.test(l)), "no tile names pull requests");
+  assert.doesNotMatch(html, /PRs \(not claimable\)/);
   assert.match(html, /href="https:\/\/prs\.bounded\.tools"/);
 });
 
@@ -243,9 +183,8 @@ test("the claims page renders rows without a marker, and the age", () => {
   assert.match(html, /Claims — Bounded Systems/);
   // Repo, separator and number, in that order — and the accessible name now
   // carries the noun too, so a links list can tell prx#434 from prx#9.
-  assert.equal(whereText(html), "— prx · , issue 434");
-  assert.equal(whereName(html), "— prx, issue 434");
-  assert.match(html, /<span class="visually-hidden">, issue <\/span>434/);
+  assert.equal(whereText(html), "— prx · issue 434");
+  assert.match(html, /<span class="visually-hidden">issue <\/span>434/);
   assert.match(html, /3 hours ago/);
   assert.match(html, /a &lt;fix&gt;/);   // escaping holds
 });
@@ -321,10 +260,7 @@ test("the PR page renders rows, the claim state, and the age", () => {
   // The rank slot is GONE on this page: it printed `#1001` while the where-line
   // printed `prx · 1001`, the same number twice, one of them without the repo
   // that gives it meaning. The where-line is the one that survives.
-  assert.equal(whereText(html), "— prx · , pull request 1001 · , no live claim");
-  // #114: every hidden separator leaves a literal boundary in the name. Before,
-  // this was "— prxpull request 1001no live claim".
-  assert.equal(whereName(html), "— prx, pull request 1001, no live claim");
+  assert.equal(whereText(html), "— prx · pull request 1001 · no live claim");
   assert.doesNotMatch(html, /class="row__score"/);
   assert.match(html, /no live claim/);
   assert.match(html, /3 hours ago/);
@@ -353,8 +289,7 @@ test("a compliant row is not annotated", () => {
   // Was `doesNotMatch(/· /)`, which is no longer specific enough: every row's
   // where-line separates the repo from the number with one. The claim about a
   // compliant row is that NOTHING follows the number.
-  assert.equal(whereText(html), "— prx · , pull request 1");
-  assert.equal(whereName(html), "— prx, pull request 1");
+  assert.equal(whereText(html), "— prx · pull request 1");
 });
 
 // The Worker and the feed deploy independently, so an unrecognised or absent
@@ -363,8 +298,7 @@ test("an unrecognised claim state renders as unknown", () => {
   const html = renderPrs(
     prs({ items: [{ repo: "bounded-systems/prx", number: 1, title: "x", url: "https://e/1", labels: [], claim: "from-a-newer-producer" }] }),
     AT, 60);
-  assert.equal(whereText(html), "— prx · , pull request 1 · , unknown");
-  assert.equal(whereName(html), "— prx, pull request 1, unknown");
+  assert.equal(whereText(html), "— prx · pull request 1 · unknown");
   assert.doesNotMatch(html, /undefined/);
 });
 
@@ -499,54 +433,18 @@ test("an empty-but-readable section says the right empty sentence", () => {
 
 test("an overview that could date nothing says that, rather than showing no stamp", () => {
   const html = renderOverview(overview({ ok: false, generated_at: null, sections: [] }), AT, 60);
-  assert.match(html, /No board feed could be dated/);
+  assert.match(html, /No section could be dated/);
   assert.match(html, /not that there is nothing to show/);
-});
-
-// Repo health is daily, so it is dated in its own section against a daily
-// cadence, and the page stamp says it is not the one being dated.
-test("repo health states its own age, and is old only past two missed daily runs", () => {
-  const at = (iso) => renderOverview(overview({
-    sections: [section("issues", "issues.bounded.tools"), ciSection({ generated_at: "2026-08-24T16:00:00Z" })],
-  }), Date.parse(iso), 60);
-
-  // 23 hours old: normal for a daily snapshot, so a plain line and no alarm.
-  const normal = at("2026-08-25T15:00:00Z");
-  assert.match(normal, /data-ci-freshness="fresh">Measured at <span class="mono">2026-08-24T16:00:00Z<\/span>, 23 hours ago\./);
-  assert.doesNotMatch(normal, /data-ci-freshness="stale"/);
-  assert.match(normal, /Repo health is measured daily and states its own age/);
-  // The page stamp renders the page's own age (3h here, fixed by the fixture);
-  // that the snapshot is kept out of it is select.test.mjs's assertion.
-  assert.equal(banner(normal), "stamp--behind");
-  assert.match(normal, /<strong>3 hours ago<\/strong>/);
-
-  // One missed run and a late next one (50h) is still a live lane: no alarm.
-  const late = at("2026-08-26T18:00:00Z");
-  assert.match(late, /data-ci-freshness="fresh">Measured at [^,]+, 2 days ago\./);
-  assert.doesNotMatch(late, /data-ci-freshness="stale"/);
-
-  // Past 72 hours two runs in a row are missing, and the section says so.
-  const old = at("2026-08-27T17:00:00Z");
-  assert.match(old, /data-ci-freshness="stale"/);
-  assert.match(old, /more than 72 hours/);
-});
-
-test("a repo-health section with no readable stamp prints no age", () => {
-  const html = renderOverview(overview({ sections: [ciSection({ generated_at: undefined })] }), AT, 60);
-  assert.doesNotMatch(html, /data-ci-freshness/);
 });
 
 test("the overview escapes feed-supplied text", () => {
   const html = renderOverview(overview({
     sections: [section("issues", "issues.bounded.tools", {
-      items: [{ repo: "r<b>", number: "1<i>", title: "<script>x</script>", url: 'https://e/"1', note: "n" }],
+      items: [{ repo: "r", number: 1, title: "<script>x</script>", url: 'https://e/"1', note: "n" }],
     })],
   }), AT, 60);
   assert.doesNotMatch(html, /<script>x<\/script>/);
   assert.match(html, /&lt;script&gt;/);
-  assert.ok(html.includes('href="https://e/&quot;1"'), "the url is escaped inside the href");
-  assert.ok(!html.includes('https://e/"1'), "a raw quote after the url would end the attribute early");
-  assert.ok(!html.includes("<b>") && !html.includes("<i>"), "repo and number are escaped");
 });
 
 // ── every page says where the other three are ────────────────────────────────
@@ -567,54 +465,6 @@ test("each page links the other hosts and never links itself", () => {
     assert.ok(
       !also.includes(`href="https://${self}.bounded.tools"`),
       `${self} must not link itself in the footer`,
-    );
-  }
-});
-
-// ── a second heading and a landmark, for a reader who navigates by them ───────
-
-test("each single-host page has exactly one h2, hidden, directly before its rows", () => {
-  for (const [html, name, text] of [
-    [renderIssues(board(), AT, 60), "issues", "Claimable issues"],
-    [renderClaims(claims(), AT, 60), "claims", "Claimed work"],
-    [renderPrs(prs(), AT, 60), "prs", "Open pull requests"],
-  ]) {
-    assert.equal(html.match(/<h1[\s>]/g)?.length, 1, `${name}: one h1`);
-    assert.equal(html.match(/<h2[\s>]/g)?.length, 1, `${name}: one h2`);
-    assert.match(
-      html,
-      new RegExp(`<h2 class="visually-hidden">${text}</h2>\\s*<ol class="board`),
-      `${name}: the h2 is the element before the list`,
-    );
-    assert.ok(html.indexOf("<h1") < html.indexOf("<h2"), `${name}: h1 comes first`);
-  }
-});
-
-test("the list heading is still there when there are no rows", () => {
-  for (const [html, name, text] of [
-    [renderIssues(board({ items: [] }), AT, 60), "issues", "Claimable issues"],
-    [renderClaims(claims({ count: 0, items: [] }), AT, 60), "claims", "Claimed work"],
-    [renderPrs(prs({ count: 0, items: [] }), AT, 60), "prs", "Open pull requests"],
-  ]) {
-    assert.match(
-      html,
-      new RegExp(`<h2 class="visually-hidden">${text}</h2>\\s*<div class="stamp">`),
-      `${name}: the h2 precedes the line that says there is nothing`,
-    );
-  }
-});
-
-test("the cross-links are one labelled navigation landmark on each single-host page", () => {
-  for (const [html, name] of [
-    [renderIssues(board(), AT, 60), "issues"],
-    [renderClaims(claims(), AT, 60), "claims"],
-    [renderPrs(prs(), AT, 60), "prs"],
-  ]) {
-    assert.equal(html.match(/<nav[\s>]/g)?.length, 1, `${name}: one nav`);
-    assert.match(
-      html,
-      /<nav aria-label="Other boards"><p class="muted">Also: .*?<\/p><\/nav>/s,
-      `${name}: the nav wraps the cross-link line and nothing else`,
     );
   }
 });
@@ -795,8 +645,8 @@ test("the accessible name of a row carries the repo and the number", () => {
   // dependabot bumps.
   const html = liveHtml();
   assert.match(html, /<span class="visually-hidden"> — <\/span>prx/);
-  assert.match(html, /<span class="visually-hidden">, issue <\/span>434/);
-  assert.match(html, /<span class="visually-hidden">, pull request <\/span>1088/);
+  assert.match(html, /<span class="visually-hidden">issue <\/span>434/);
+  assert.match(html, /<span class="visually-hidden">pull request <\/span>1088/);
   // And the rank slot says what it is, which differs per section.
   assert.match(html, /<span class="visually-hidden">Board score <\/span>17\.30/);
 });
@@ -814,7 +664,7 @@ test("the rows are a list, and each section is a named landmark", () => {
   }
 });
 
-test("all four sections reserve the rank rail, including the one with no ranks", () => {
+test("all three sections reserve the rank rail, including the one with no ranks", () => {
   // Measured on the live page: the title's left edge was 90px under Issues and
   // PRs and 20px under Claims, because the public claims feed publishes no
   // status and those rows render no marker. The board reserves the track; the
@@ -823,7 +673,7 @@ test("all four sections reserve the rank rail, including the one with no ranks",
   const claims = /<section class="sec" id="claims"[\s\S]*?<\/section>/.exec(html)[0];
   assert.match(claims, /<ol class="board board--railed"/);
   assert.doesNotMatch(claims, /class="row__score"/, "a claims row invented a marker");
-  assert.equal([...html.matchAll(/class="board board--railed"/g)].length, 4);
+  assert.equal([...html.matchAll(/class="board board--railed"/g)].length, 3);
 });
 
 // ── Freshness, told apart without colour ────────────────────────────────────
@@ -895,28 +745,6 @@ test("the repo-health section links to its snapshot, says its denominator, and r
   assert.match(html, /42 with findings/);
   assert.doesNotMatch(html, /repo null/);
   assert.doesNotMatch(html, /issue null/);
-});
-
-// ciSummary only checked that caller and standard_run EXIST, then printed four
-// subfields. A schema change in the lane's totals read "undefined of 90 public
-// repos call the standard: undefined green".
-test("a repo-health summary with a missing or non-numeric subfield is omitted, not printed as undefined", () => {
-  const base = ciSection().totals;
-  for (const [what, totals] of [
-    ["caller.present missing", { ...base, caller: { absent: 40 } }],
-    ["caller.absent missing", { ...base, caller: { present: 49 } }],
-    ["standard_run.green missing", { ...base, standard_run: { red: 0 } }],
-    ["standard_run.red a string", { ...base, standard_run: { green: 49, red: "0" } }],
-  ]) {
-    const html = renderOverview(overview({ sections: [ciSection({ totals })] }), AT, 60);
-    assert.doesNotMatch(html, /public repos call the standard/, what);
-    assert.doesNotMatch(html, /undefined/, what);
-  }
-  // Zero is a real count, not a missing one.
-  const zero = renderOverview(overview({
-    sections: [ciSection({ totals: { ...base, standard_run: { green: 0, red: 0 } } })],
-  }), AT, 60);
-  assert.match(zero, /0 green, 0 red/);
 });
 
 test("a repo-health section with nothing flagged says so, and only then", () => {

@@ -91,42 +91,12 @@ title on a public page.
 
 ## Configuration
 
-Vars live in `wrangler.jsonc`; the secrets do not. A deployment missing a
-secret or the store answers 503 on the writes that need it rather than falling
-back to something weaker.
-
-| setting | kind | meaning |
-| --- | --- | --- |
-| `FEED_URL` | var | The **filtered** `front-desk-public` feed, published by [`front-desk-feed`](https://github.com/bounded-systems/front-desk-feed). Serves both the issue queue and the claims page — a claim is a fact the board already carries about a row, so splitting the hosts splits the question, not the source of truth. |
-| `PRS_FEED_URL` | var | The `front-desk-prs-public` feed, published by the same run. |
-| `CI_FEED_URL` | var | The `repo-standard-conformance` snapshot that `bounded-systems/.github` publishes daily. Rendered only as the overview's Repo health section. Not read when `DESK_REPO_HEALTH` is `0`. |
-| `DESK_LIMIT` | var | Rows the issue queue renders (default 25). |
-| `DESK_HOST`, `ISSUES_HOST`, `CLAIMS_HOST`, `PRS_HOST` | var | Override a hostname, for a preview, a rename or another instance. Set to `""` and the host is not served: the other pages stop linking to it. |
-| `DESK_NAME`, `DESK_OWNER` | var | The page and app names (default `Front Desk`, `Bounded Systems`). |
-| `DESK_REPO_PREFIX` | var | The owner prefix row names are shortened by (default `bounded-systems/`). |
-| `FEED_NAME`, `PRS_FEED_NAME` | var | The `feed` names the pages require (default `front-desk-public`, `front-desk-prs-public`). Another instance names its own, so a wrong URL fails closed. |
-| `CI_SECTION_HOST` | var | The label of the Repo health section (default `github.com/bounded-systems/.github`). |
-| `SECURITY_CONTACT`, `SECURITY_POLICY` | var | The `Contact:` and `Policy:` lines of `/.well-known/security.txt`. |
-| `DESK_BOARD` | var | `0` leaves out the overview's issue queue and claims sections, for an owner with no readable board; `FEED_URL` is then not read. |
-| `DESK_PRIVATE` | var | `1` marks every page and JSON `private, no-store`, for an instance whose rows not everyone may see. |
-| `DESK_LOGIN` | var | `github-app` turns on `/me` (src/me.js): the owner's private view on a public instance, behind GitHub App user sign-in (numeric user id and an installation on that account) plus a passkey. Only for a host in `RP_IDS`/`OWNERS`; anywhere else `/me` is a 404. `DESK_READ_ONLY` is unchanged by it. |
-| `ME` | Durable Object binding (class `MeStore`, SQLite; a KV namespace also works) | `/me`'s sessions, OAuth states, passkey ceremonies and the enrolled passkey. Needed with `DESK_LOGIN`. |
-| `ME_SESSION_SECRET` | secret | Signs the `/me` session cookie and encrypts the stored GitHub user token. Needed with `DESK_LOGIN`. |
-| `GITHUB_APP_CLIENT_ID` | secret | The desk GitHub App's client id, written by its manifest ceremony. Needed with `DESK_LOGIN`. |
-| `GITHUB_APP_CLIENT_SECRET` | secret | That App's client secret, written by the same ceremony, machine-side. Needed with `DESK_LOGIN`. |
-| `ME_ENROL_CODE` | secret | One-time enrol code, made by the same ceremony and shown to the App's creator as a claim ticket. The first passkey needs it on top of the GitHub sign-in; it works once. Without it, enrolment is closed. |
-| `ME_ENROL_ISSUED_AT` | secret | When that code was made, in epoch milliseconds. The code expires one hour later. |
-| `DESK_REPO_HEALTH` | var | `0` leaves out the overview's Repo health section; `CI_FEED_URL` is then not read. |
-| `DESK_READ_ONLY` | var | `1` turns off every write and every login-gated read (`/subscribe`, `/approval`, `/notify`, `/human`, `/login`, `/pending`, `/queue`, `/notify.js`). Those are bounded.tools surfaces: their passkey `rp.id` and keeper are bounded.tools names. |
-
-### Instances
-
-desk is a module with instances (`src/instance.js`). bounded.tools is the first, and every default above is what it has always run, so `wrangler.jsonc` here sets none of them. Another instance keeps its own wrangler config in its own repo: a **different Worker `name`** (the same name would replace this Worker), its own routes, its own feeds, `DESK_READ_ONLY = "1"`, and `main` pointing at this repo's `src/worker.js` at a pinned commit.
-| `VAPID_PUBLIC_KEY` | var | The public half of the Web Push signing key. Handed to the browser by `/notify.js`; without it `/subscribe` answers 503. |
-| `VAPID_SUBJECT` | var | The `mailto:` or `https:` contact a push service can reach. |
-| `VAPID_PRIVATE_KEY` | secret | The private half. Generated and stored by `deploy.yml`, never printed and never in this repo. |
-| `SESSION_SECRET` | secret | Signs desk login's session cookies. Set out of band; without it a login cannot finish (503). |
-| `SUBSCRIPTIONS` | KV binding | The one store: push subscriptions, pending approvals, questions and their answers, and desk login's credentials and challenges. |
+| var | meaning |
+| --- | --- |
+| `FEED_URL` | The **filtered** `front-desk-public` feed, published by [`front-desk-feed`](https://github.com/bounded-systems/front-desk-feed). Serves both the issue queue and the claims page — a claim is a fact the board already carries about a row, so splitting the hosts splits the question, not the source of truth. |
+| `PRS_FEED_URL` | The `front-desk-prs-public` feed, published by the same run. |
+| `DESK_LIMIT` | Rows the issue queue renders (default 25). |
+| `ISSUES_HOST`, `CLAIMS_HOST`, `PRS_HOST` | Override a hostname, for a preview or a rename. |
 
 The feed is cosign-signed, and this Worker does **not** verify that signature: a
 keyless verification per request is not something an edge render can afford. It
@@ -138,80 +108,41 @@ This is also **not the whole board**. The public feed carries public rows by
 construction, so the page says it is showing the public feed rather than
 implying it shows everything.
 
-### Off Cloudflare
-
-`scripts/serve-local.mjs` serves the same Worker with `node:http`, for an instance on one
-machine behind its own gate (a tailnet desk behind tailnet identity). It reads the vars above
-from its environment, listens on `DESK_LISTEN` (default `127.0.0.1:8790`), and accepts
-`file:` feed URLs, read from disk on each request. Nothing selects or renders outside
-`src/worker.js`, so "claimable" means the same on every instance. Such an instance usually
-sets `DESK_PRIVATE=1` and `DESK_READ_ONLY=1`.
-
-An instance with no project board (`DESK_BOARD=0`) gets its PR feed from
-`scripts/search-prs.mjs`: GitHub search queries (`DESK_PRS_QUERIES`, one per line) written as
-the instance's own `PRS_FEED_NAME`, atomically, to `DESK_PRS_OUT`. `DESK_GITHUB_API` points it
-at a caching proxy; `DESK_PRS_PUBLIC_ONLY=1` adds `is:public` to every query and refuses to
-write if any row says its repository is private. The script's header lists every variable.
-
 ## Paths
 
-Every host serves these four; the first three over its own selection.
+Every host serves the same three paths, over its own selection.
 
 | path | |
 | --- | --- |
 | `/` | the page, as HTML |
 | `/board.json` | the same selection, as JSON |
 | `/healthz` | liveness that does **not** touch the feed, so "is the Worker up" and "is the board readable" stay separately answerable |
-| `/.well-known/security.txt` | an RFC 9116 security contact, naming this host's https URL as canonical |
 
 Any hostname that is not one of the three named ones — a `workers.dev` preview
 above all — gets the overview. It is the safe default: it links to everything, so
 a reader who landed on an unnamed host is never stuck on a page that looks like
 the whole answer.
 
-Everything below is served on the overview host (`desk.bounded.tools`) **only**.
-On `issues`, `claims` and `prs` each of these paths is a 404.
+## Open prerequisites
 
-Three different doors guard the writes, and none opens another:
+1. **The feed lane must run.** `front-desk-feed`'s `publish` workflow creates the
+   `feed` branch on its first dispatch; until then `FEED_URL` 404s and this
+   Worker fails closed with "the board could not be read" rather than an empty
+   list.
+2. **Broker deploy routes** — no stored Cloudflare credential exists anywhere in
+   this org; a deploy mints a per-run token from the OIDC broker, whose
+   `WORKERS_DEPLOY` entries pin an exact workflow ref. This repo needs its own
+   entries before any deploy can authenticate.
+3. **First custom-domain attach for `issues.` and `claims.`** — created by the
+   next deploy, not by a console step. That run is a *first* attach, which
+   preflights `GET /zones/{id}/workers/routes`; the broker entry's `domains`
+   group is what makes it authenticate, and it already carries it.
+4. Retire `desk.html`, `gen-desk.mjs`, `trim-front-desk.mjs` and
+   `data/front-desk.json` from `bounded-systems/site`
+   ([site#242](https://github.com/bounded-systems/site/pull/242), held open until
+   this serves the page).
 
-- **OIDC** — a GitHub Actions token from a workflow pinned in `src/oidc.js`
-  (`NOTIFY_WORKFLOW_REFS`), at `refs/heads/main`. It authenticates a workflow,
-  not a person.
-- **desk login** — a passkey for `desk.bounded.tools`, held as a session cookie.
-  It gates viewing and answering. Approving stays at the keeper, under the
-  keyholder passkey.
-- **none** — anonymous, by design, and listed as such.
-
-| path | method | door | |
-| --- | --- | --- | --- |
-| `/notify` | POST | OIDC | fan a "the board changed" push out to every subscription |
-| `/approval` | POST | OIDC | record a pending keeper approval, then push; the url must be a `keeper.bounded.tools/a/<id>` address |
-| `/human` | POST | OIDC | ask a person a question; answers with its id and the address it is answered at |
-| `/human`, `/human.json` | GET | desk login | every question on file, as a page or as JSON |
-| `/human/<id>`, `/human/<id>.json` | GET | none | one question at its own unguessable address |
-| `/human/<id>/answer` | POST | desk login | record a person's answer, once |
-| `/queue`, `/queue.json` | GET | desk login | the pending approvals, each a link to the keeper |
-| `/pending` | GET | none | the one thing a push should say right now; the service worker reads it because a push carries no payload |
-| `/subscribe` | POST | none | store this device's push subscription |
-| `/login/register/start`, `/login/register/finish` | POST | none | register a passkey; the result is a pending credential that can do nothing |
-| `/login/activate` | POST | a keeper grant | redeem a keeper grant; pending becomes live |
-| `/login/start`, `/login/finish` | POST | none | the login ceremony; sets the session cookie |
-| `/login/revoke` | POST | desk login | revoke a credential |
-| `/login/logout` | POST | none | clear the session cookie |
-| `/manifest.webmanifest`, `/sw.js`, `/notify.js`, `/offline` | GET | none | the installable app: manifest, service worker, opt-in script, offline page |
-| `/icon.svg`, `/icon-<size>.png`, `/apple-touch-icon.png`, `/apple-touch-icon-precomposed.png` | GET | none | icons; sizes 200, 460 and 1024 |
-
-`test/readme.test.mjs` fails when the Worker routes a path or reads a setting
-that is not named in these two sections.
-
-## Prerequisites, as they stand
-
-All four that were open when this app replaced the static page are closed:
-the feed lane runs, the broker carries this repo's deploy entries, all four
-custom domains are attached (`deploy.yml` probes each for a 200 after every
-deploy), and `bounded-systems/site` retired its `desk.html` generator in
-[site#242](https://github.com/bounded-systems/site/pull/242), merged
-2026-08-26.
+Tracked in [bounded-systems/site#241](https://github.com/bounded-systems/site/issues/241).
 
 ## Develop
 

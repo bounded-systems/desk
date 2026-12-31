@@ -7,16 +7,14 @@
 // bytes to it so a bump that changes the mark cannot land silently.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { withoutBrand } from "./brand.mjs";
 import { readFile } from "node:fs/promises";
-import { AVATAR_SVG, AVATAR_460, AVATAR_1024, ICON_PNGS, iconBytes } from "../src/icons.js";
+import { AVATAR_SVG, AVATAR_460, AVATAR_1024, iconBytes } from "../src/icons.js";
 import { ASSETS, MANIFEST, sha256, vendored } from "../scripts/make-icons.mjs";
 
 test("the committed bytes match their recorded hashes — no install needed", async () => {
   // This is the half that runs EVERYWHERE. The package comparison below can only
-  // run where the devDependency is installed. The PR test command installs and
-  // sets BRAND_REQUIRED, so there it runs or fails; the deploy tripwire does
-  // not install, so there this half is the only one.
+  // run where the devDependency is installed, and CI does not install, so on its
+  // own it would be a check that silently skips (`.github`#789's failure).
   const record = JSON.parse(await readFile(MANIFEST, "utf8"));
   assert.equal(record.package, "@bounded-systems/brand");
   assert.match(record.version, /^\d+\.\d+\.\d+/);
@@ -35,7 +33,7 @@ test("what is committed is byte-identical to @bounded-systems/brand", async (t) 
     // nothing to compare against and skipping is honest. CI installs, so CI
     // checks. Skipping silently is the failure this comment exists to prevent
     // being mistaken for a pass.
-    return withoutBrand(t);
+    return t.skip("@bounded-systems/brand is not installed");
   }
   for (const [, to] of ASSETS) {
     const committed = await readFile(to);
@@ -73,19 +71,4 @@ test("the PNGs really are the sizes they are served as", () => {
     assert.equal(w, want);
     assert.equal(h, want, "square");
   }
-});
-
-test("what the Worker serves is byte-identical to the vendored brand files", async () => {
-  // The hash check above covers brand/*, but the Worker serves src/icons.js: a
-  // hand edit or stale regeneration of the embedded base64 would pass it. 200 is
-  // the one behind /apple-touch-icon.png and /icon-200.png, and had no check at all.
-  for (const [b64, file] of [
-    [ICON_PNGS[200], "brand/avatar-forest-200.png"],
-    [AVATAR_460, "brand/avatar-forest-460.png"],
-    [AVATAR_1024, "brand/avatar-forest-1024.png"],
-  ]) {
-    const want = await readFile(file);
-    assert.ok(Buffer.from(iconBytes(b64)).equals(want), `${file} differs from what src/icons.js serves`);
-  }
-  assert.equal(AVATAR_SVG, await readFile("brand/avatar-forest.svg", "utf8"));
 });

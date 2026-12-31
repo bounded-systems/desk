@@ -6,8 +6,6 @@
 // nothing — someone holding it can only push to endpoints they already have.
 // So this file, not push.js, is where the care goes.
 
-import { listKeys } from "./kv.js";
-
 /** Longest endpoint we will store. Real ones are ~200 chars; this is slack, not a target. */
 const MAX_ENDPOINT = 1024;
 
@@ -102,84 +100,33 @@ export function validateSubscription(input) {
   return { ok: true, value: { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } } };
 }
 
-/**
- * How long a stored subscription lives without being renewed (#75, proposal 2).
- *
- * WITHOUT ONE THE STORE ONLY GROWS. The one delete is the fan-out's, on a push
- * service's 404 or 410, so an endpoint that never answers either (a dead device
- * a service has stopped tracking, a record stored before the host list existed)
- * was permanent, and every later fan-out paid for it.
- *
- * WHY THIS DOES NOT DROP A DEVICE THAT IS IN USE. Two writes renew it. The page
- * re-POSTs its subscription on every load once permission is granted
- * (`subscribeAndStore` in worker.js), and the fan-out rewrites every record a
- * push service accepted a push for (notify.js). So a device is renewed each time
- * the board is opened and each time a push reaches it, and a device that does
- * age out comes back by itself the next time the board is opened.
- *
- * WHY 90 DAYS. What it ages out is a record no push service accepted and none
- * declared gone, for a quarter, with the board never opened on that device. A
- * quarter is long enough that this is a device nobody is using, and short
- * enough that a dead record is gone within a season rather than never.
- */
-export const SUBSCRIPTION_TTL_SECONDS = 90 * 24 * 60 * 60;
-
-/**
- * Store one subscription. Idempotent: same device, same key, one record.
- * Storing it again renews its TTL, which is what keeps a device in use alive.
- */
+/** Store one subscription. Idempotent: same device, same key, one record. */
 export async function putSubscription(kv, subscription, now = Date.now) {
   const key = await subscriptionKey(subscription.endpoint);
-  await kv.put(key, JSON.stringify({ ...subscription, created_at: new Date(now()).toISOString() }), {
-    expirationTtl: SUBSCRIPTION_TTL_SECONDS,
-  });
+  await kv.put(key, JSON.stringify({ ...subscription, created_at: new Date(now()).toISOString() }));
   return key;
 }
 
 /** Every stored subscription. Paginates, because KV list() is capped per call. */
 export async function listSubscriptions(kv) {
   const out = [];
-  for await (const { name } of listKeys(kv, "sub:")) {
-    const raw = await kv.get(name);
-    if (!raw) continue;
-    try {
-      out.push({ key: name, ...JSON.parse(raw) });
-    } catch {
-      // A record we cannot parse is a record we can never push to or prune by
-      // endpoint, so it is dropped here rather than left to fail every send.
-      await kv.delete(name);
-    }
-  }
-  return out;
-}
-
-/**
- * Give a TTL to every record stored before records had one (#75's TTL, #119).
- *
- * putSubscription has set a TTL since #119, but a record written before it has
- * none, and the fan-out renews only what a push service accepted. So the very
- * records the TTL exists for (refused by the push-service list, or answered
- * "failed" or "retry" for ever) were the ones that never got one. This stamps
- * each such record once, body unchanged, after which KV lists it with an
- * `expiration` and it is never touched here again. Returns how many it stamped.
- */
-export async function stampUntimed(kv) {
-  let stamped = 0;
-  for await (const { name, expiration } of listKeys(kv, "sub:")) {
-    if (expiration) continue;
-    // Per key: a write KV refuses (e.g. a concurrent /subscribe or fan-out
-    // inside its one-write-a-second limit) skips this key until the next
-    // fan-out, and does not hold up every key after it.
-    try {
+  let cursor;
+  do {
+    const page = await kv.list({ prefix: "sub:", cursor });
+    for (const { name } of page.keys) {
       const raw = await kv.get(name);
       if (!raw) continue;
-      await kv.put(name, raw, { expirationTtl: SUBSCRIPTION_TTL_SECONDS });
-      stamped++;
-    } catch {
-      /* retried on the next fan-out */
+      try {
+        out.push({ key: name, ...JSON.parse(raw) });
+      } catch {
+        // A record we cannot parse is a record we can never push to or prune by
+        // endpoint, so it is dropped here rather than left to fail every send.
+        await kv.delete(name);
+      }
     }
-  }
-  return stamped;
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return out;
 }
 
 export async function deleteSubscription(kv, key) {

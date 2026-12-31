@@ -3,7 +3,7 @@
 // the feed guards exist for, the wrong FEED.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import worker, { securityTxt } from "../src/worker.js";
+import worker from "../src/worker.js";
 import { issuer } from "./oidc-fixture.mjs";
 import { b64url } from "../src/push.js";
 import { listSubscriptions } from "../src/subscriptions.js";
@@ -387,7 +387,7 @@ const ALL_HOSTS = ["desk.bounded.tools", ...STATIC_HOSTS];
 test("an unknown path is a small 404 on every host, never the board (#78)", async () => {
   for (const host of ALL_HOSTS) {
     for (const path of ["/does-not-exist", "/sitemap.xml", "/favicon.ico", "/humans.txt",
-      "/.well-known/security", "/index.html", "/board.json/extra", "/login", "/subscribe"]) {
+      "/.well-known/security.txt", "/index.html", "/board.json/extra", "/login", "/subscribe"]) {
       const res = await get(host, path);
       assert.equal(res.status, 404, `${host}${path}`);
       assert.match(res.headers.get("content-type"), /^text\/plain/, `${host}${path}`);
@@ -397,27 +397,6 @@ test("an unknown path is a small 404 on every host, never the board (#78)", asyn
       assert.ok(!/<html|Front Desk/i.test(body), `${host}${path} is not the board`);
     }
   }
-});
-
-test("every host serves an RFC 9116 security.txt that points at private reporting", async () => {
-  for (const host of ALL_HOSTS) {
-    const res = await get(host, "/.well-known/security.txt");
-    assert.equal(res.status, 200, host);
-    assert.match(res.headers.get("content-type"), /^text\/plain/, host);
-    const body = await res.text();
-    assert.match(body, /^Contact: https:\/\/github\.com\/bounded-systems\/desk\/security\/advisories\/new$/m, host);
-    assert.match(body, new RegExp(`^Canonical: https://${host.replace(/\./g, "\\.")}/\\.well-known/security\\.txt$`, "m"), host);
-    const expires = Date.parse(/^Expires: (.+)$/m.exec(body)[1]);
-    const days = (expires - Date.now()) / 86_400_000;
-    assert.ok(days > 170 && days < 366, `${host} Expires is ${days.toFixed(0)} days ahead`);
-  }
-});
-
-test("security.txt's Expires is fixed for a day, not for the request", () => {
-  const morning = securityTxt("https://desk.bounded.tools", Date.parse("2026-12-10T01:00:00Z"));
-  const evening = securityTxt("https://desk.bounded.tools", Date.parse("2026-12-10T23:00:00Z"));
-  assert.equal(morning, evening);
-  assert.match(morning, /^Expires: 2027-06-08T00:00:00\.000Z$/m);
 });
 
 test("known routes keep answering after the 404 (#78)", async () => {
@@ -676,47 +655,6 @@ test("an oversized body is refused before it is parsed", async () => {
   const res = await post("desk.bounded.tools", "/subscribe", "x".repeat(5000), env);
   assert.equal(res.status, 413);
   assert.equal(env.SUBSCRIPTIONS.map.size, 0);
-});
-
-test("an oversized body is refused without being read to the end", async () => {
-  // The route is anonymous, so what it buffers before refusing is the cost an
-  // attacker sets. A body that streams forever must be cut off at the limit.
-  const env = { ...ENV, VAPID_PUBLIC_KEY: TEST_VAPID_PUBLIC, SUBSCRIPTIONS: kvStub() };
-  let pulled = 0;
-  const chunk = new TextEncoder().encode("x".repeat(1024));
-  const body = new ReadableStream({
-    pull(controller) {
-      if (pulled >= 1000) return controller.close();
-      pulled++;
-      controller.enqueue(chunk);
-    },
-  });
-  const res = await worker.fetch(
-    new Request("https://desk.bounded.tools/subscribe", { method: "POST", body, duplex: "half" }),
-    env,
-  );
-  assert.equal(res.status, 413);
-  assert.ok(pulled < 20, `read ${pulled} KiB of a body that was refused at 4 KiB`);
-});
-
-test("a declared length over the limit is refused before the body is touched", async () => {
-  const env = { ...ENV, VAPID_PUBLIC_KEY: TEST_VAPID_PUBLIC, SUBSCRIPTIONS: kvStub() };
-  let pulled = 0;
-  const body = new ReadableStream({
-    pull(controller) {
-      if (pulled >= 50) return controller.close();
-      pulled++;
-      controller.enqueue(new TextEncoder().encode("x"));
-    },
-  });
-  const res = await worker.fetch(
-    new Request("https://desk.bounded.tools/subscribe", {
-      method: "POST", body, duplex: "half", headers: { "content-length": "100000" },
-    }),
-    env,
-  );
-  assert.equal(res.status, 413);
-  assert.ok(pulled <= 1, `pulled ${pulled} chunks of a body declared too large`);
 });
 
 test("/subscribe exists on desk and nowhere else", async () => {
@@ -1367,37 +1305,6 @@ test("THE ANSWER ROUTE REFUSES, names desk#65, and stores nothing", async () => 
   const after = await (await get("desk.bounded.tools", `/human/${body.id}.json`, env)).json();
   assert.equal(after.answer, null);
   assert.equal(after.status, "open");
-});
-
-test("a cookie-gated POST from a sibling subdomain is refused before anything else", async () => {
-  // SameSite=Strict is per SITE, and keeper./issues./claims. are the same site as
-  // desk., so a text/plain "simple" POST from script there carries the session
-  // cookie with no preflight. The browser still states where it came from.
-  const env = await vapidEnv();
-  stubOidcAndPush();
-  const body = await (await ask(ASK, env, "desk.bounded.tools", await ISS.mint())).json();
-  const send = (path, headers) =>
-    worker.fetch(new Request(`https://desk.bounded.tools${path}`, {
-      method: "POST", headers: { "content-type": "text/plain", ...headers }, body: JSON.stringify({ value: "yes" }),
-    }), env);
-
-  for (const path of [`/human/${body.id}/answer`, "/login/revoke", "/login/logout"]) {
-    for (const headers of [
-      { origin: "https://keeper.bounded.tools" },
-      { "sec-fetch-site": "same-site" },
-      { "sec-fetch-site": "cross-site" },
-    ]) {
-      const res = await send(path, headers);
-      assert.equal(res.status, 403, `${path} ${JSON.stringify(headers)}`);
-      assert.match((await res.json()).error, /origin/i);
-      assert.ok(!res.headers.getSetCookie().length, `${path} must not touch the cookie`);
-    }
-  }
-  // Our own page, and a non-browser caller that sends neither header, still get
-  // through to the door's own answer.
-  assert.equal((await send("/login/logout", { origin: "https://desk.bounded.tools" })).status, 200);
-  assert.equal((await send("/login/logout", { "sec-fetch-site": "same-origin" })).status, 200);
-  assert.equal((await send("/login/logout", {})).status, 200);
 });
 
 test("the card offers no control it cannot honour", async () => {

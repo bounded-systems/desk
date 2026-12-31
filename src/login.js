@@ -44,7 +44,6 @@
 // no desk credential goes live — but it does mean this path is unexercised
 // against a real keeper, and no desk credential can be activated today.
 import { b64url, verifyAssertion, verifyRegistration } from "./webauthn.js";
-import { listKeys } from "./kv.js";
 
 /** The relying party. Literal, for the reason in the header. */
 export const RP_ID = "desk.bounded.tools";
@@ -194,26 +193,31 @@ export async function getCredential(kv, credentialId) {
 export async function liveCredentials(kv) {
   if (!kv) return [];
   const out = [];
-  for await (const { name, metadata } of listKeys(kv, CRED_PREFIX)) {
-    // SKIP WITHOUT READING what the index already says is not live. Registration
-    // is open and unrated (see PENDING_TTL_SECONDS), so an ANONYMOUS caller
-    // decides how many keys sit under this prefix; a get per key made every
-    // /login/start cost one KV subrequest per credential ever registered, and a
-    // few thousand pending records take the login door past the Worker's
-    // subrequest cap — locking the keyholder out of the one route that can
-    // revoke them (desk#65 review). Reads are now bounded by the number of
-    // ACTIVATED credentials, which only a keeper grant can grow.
-    //
-    // A key with NO metadata is still read: this filter may only save work, not
-    // decide liveness, and nothing outside `putCredential` writes these keys.
-    // The list itself still scales with the store, at one subrequest per 1000
-    // keys rather than per key; that is a bound, not a fix for spam.
-    if (metadata && metadata.status !== "live") continue;
-    const rec = await getCredential(kv, name.slice(CRED_PREFIX.length));
-    // POSITIVE test — see the header. A record with a missing, misspelled or
-    // half-written status is not live.
-    if (rec && rec.status === "live") out.push(rec);
-  }
+  let cursor;
+  do {
+    const page = await kv.list({ prefix: CRED_PREFIX, cursor });
+    for (const { name, metadata } of page.keys) {
+      // SKIP WITHOUT READING what the index already says is not live. Registration
+      // is open and unrated (see PENDING_TTL_SECONDS), so an ANONYMOUS caller
+      // decides how many keys sit under this prefix; a get per key made every
+      // /login/start cost one KV subrequest per credential ever registered, and a
+      // few thousand pending records take the login door past the Worker's
+      // subrequest cap — locking the keyholder out of the one route that can
+      // revoke them (desk#65 review). Reads are now bounded by the number of
+      // ACTIVATED credentials, which only a keeper grant can grow.
+      //
+      // A key with NO metadata is still read: this filter may only save work, not
+      // decide liveness, and nothing outside `putCredential` writes these keys.
+      // The list itself still scales with the store, at one subrequest per 1000
+      // keys rather than per key; that is a bound, not a fix for spam.
+      if (metadata && metadata.status !== "live") continue;
+      const rec = await getCredential(kv, name.slice(CRED_PREFIX.length));
+      // POSITIVE test — see the header. A record with a missing, misspelled or
+      // half-written status is not live.
+      if (rec && rec.status === "live") out.push(rec);
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
   return out;
 }
 
@@ -405,9 +409,7 @@ export async function activate(kv, { credentialId, authorizationId } = {}, now =
         request: deskCredentialRequestFor(pending),
       }),
     });
-    // Parsed leniently: an error page that is not JSON must reach the status
-    // check below as the keeper's refusal, not be misreported as unreachable.
-    body = await res.json().catch(() => null);
+    body = await res.json();
   } catch (e) {
     // The keeper being unreachable leaves the credential pending, which is the
     // safe direction: an activation that could not be checked did not happen.
@@ -420,14 +422,7 @@ export async function activate(kv, { credentialId, authorizationId } = {}, now =
     return refuse(res.status === 422 ? 422 : 403, `the keeper refused the grant: ${(body && body.error) || res.status}`);
   }
 
-  // A 2xx is not yet an approval: the redeemed record must name the keyholder
-  // who approved, or `approvedBy` would be null and a keeper that answered 2xx
-  // by mistake would let a login in with no evidence of who let it. Fail closed,
-  // as the deploy lane does on an empty `.redeemed`.
-  const record = body && body.redeemed;
-  if (!record || typeof record !== "object" || typeof record.credentialId !== "string" || !record.credentialId) {
-    return refuse(403, "the keeper's answer did not name who approved the grant");
-  }
+  const record = (body && body.redeemed) || {};
   // RE-READ ACROSS THE KEEPER ROUND TRIP. `pending` was read before a network
   // call — the widest window in this module — and promoting from that snapshot
   // would let an activation RESURRECT a credential revoked while the grant was in
@@ -624,14 +619,10 @@ export async function loginFinish(kv, body = {}, env = {}, now = Date.now()) {
   if (result.signCount > 0) {
     const fresh = await getCredential(kv, credential.credentialId);
     if (fresh && fresh.status === "live") {
-      // A regression keeps the stored count: the lower one overwrote the
-      // high-water mark, so the next use was judged against the regressed
-      // baseline and the clone signal lasted one event. The lower value goes
-      // beside it as evidence instead.
       await putCredential(kv, {
         ...fresh,
-        signCount: result.signCountRegressed ? Math.max(fresh.signCount || 0, result.signCount) : result.signCount,
-        ...(result.signCountRegressed ? { signCountRegressedAt: now, signCountRegressedTo: result.signCount } : {}),
+        signCount: result.signCount,
+        ...(result.signCountRegressed ? { signCountRegressedAt: now } : {}),
       });
     }
   }

@@ -69,30 +69,18 @@ export function activatesDuringTheCheck(log = []) {
   return reg;
 }
 
-/**
- * Run the served /notify.js against a given registration and permission.
- *
- * `clock` is an optional `{ t }` whose `t` is what the script's Date.now()
- * reads, so a test can move time between load and a later event. The returned
- * `fire(target, type, event)` dispatches to what the script registered on
- * `window` or `document`, and `reloads()` counts location.reload() calls.
- */
-export function runNotifyJs(source, { permission = "default", reg, clock = null }) {
+/** Run the served /notify.js against a given registration and permission. */
+export function runNotifyJs(source, { permission = "default", reg }) {
   const el = () => ({ hidden: true, textContent: "", disabled: false, _clicks: [],
     addEventListener(t, f) { if (t === "click") this._clicks.push(f); } });
   const box = el(), msg = el(), btn = el();
   const posted = [];
-  const listeners = { window: {}, document: {} };
-  const on = (where) => (t, f) => { (listeners[where][t] ||= []).push(f); };
-  let reloads = 0;
-  const ClockDate = clock ? class extends Date { static now() { return clock.t; } } : Date;
   const ctx = {
     console: { info() {}, warn() {}, error() {} },
-    setTimeout, clearTimeout, atob, Promise, Error, Date: ClockDate, JSON, Event,
-    addEventListener: on("window"),
+    setTimeout, clearTimeout, atob, Promise, Error, Date, JSON, Event,
     document: { getElementById: (id) => ({ notify: box, "notify-state": msg, "notify-btn": btn }[id]),
-      addEventListener: on("document"), visibilityState: "visible" },
-    location: { reload() { reloads++; } },
+      addEventListener() {}, visibilityState: "visible" },
+    location: { reload() {} },
     fetch: async (u) => { posted.push(u); return { ok: true, status: 200 }; },
     PushManager: function () {},
     Notification: { permission, requestPermission: async () => "granted" },
@@ -107,11 +95,7 @@ export function runNotifyJs(source, { permission = "default", reg, clock = null 
   ctx.window.matchMedia = () => ({ matches: false });
   vm.createContext(ctx);
   vm.runInContext(source, ctx);
-  return {
-    box, msg, btn, posted, click: () => btn._clicks[0](),
-    fire: (where, type, event = {}) => { for (const f of listeners[where][type] || []) f(event); },
-    reloads: () => reloads,
-  };
+  return { box, msg, btn, posted, click: () => btn._clicks[0]() };
 }
 
 /**
@@ -139,36 +123,6 @@ export function runInstall(source, { addFails = false } = {}) {
   vm.createContext(ctx);
   vm.runInContext(source, ctx);
   return { settled: () => waited, skipped: () => skipWaiting, added: () => added };
-}
-
-/**
- * Tap a notification in the served /sw.js (#71).
- *
- * `queue` is what /queue.json answers: an object is a 200 JSON body, a number
- * is a bare status, and `throws` is a fetch that never reaches the origin.
- * `opened` RECORDS WHERE THE TAP WENT, which is the observation the assertions
- * need, and `fetched` what the worker asked the origin for.
- */
-export async function runClick(source, { url, queue = null, throws = false, windows = [] } = {}) {
-  const opened = [], fetched = [];
-  let waited = null, onClick = null;
-  const ctx = { console: { info() {}, warn() {}, error() {} }, Promise, Error, Response, Array, URL,
-    fetch: async (u) => {
-      fetched.push(u);
-      if (throws) throw new TypeError("Failed to fetch");
-      if (typeof queue === "number") return new Response("", { status: queue });
-      return new Response(JSON.stringify(queue), { status: 200, headers: { "content-type": "application/json" } });
-    },
-    caches: { open: async () => ({ add: async () => {} }), keys: async () => [], delete: async () => {}, match: async () => undefined },
-    self: { location: { origin: "https://desk.bounded.tools" },
-      addEventListener: (t, f) => { if (t === "notificationclick") onClick = f; },
-      skipWaiting: async () => {},
-      clients: { claim: async () => {}, matchAll: async () => windows, openWindow: async (u) => { opened.push(u); } } } };
-  vm.createContext(ctx);
-  vm.runInContext(source, ctx);
-  onClick({ notification: { close() {}, data: { url } }, waitUntil: (p) => { waited = p; } });
-  await waited;
-  return { opened, fetched };
 }
 
 /** Let the pending microtask/timer chain drain. */

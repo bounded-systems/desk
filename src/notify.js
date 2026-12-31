@@ -6,7 +6,7 @@
 // codebase that can empty the store and it is guarded by `outcome === "gone"`.
 
 import { authorizationsByAudience, audienceFor, sendPush } from "./push.js";
-import { deleteSubscription, isPushServiceEndpoint, listSubscriptions, putSubscription, stampUntimed } from "./subscriptions.js";
+import { deleteSubscription, isPushServiceEndpoint, listSubscriptions } from "./subscriptions.js";
 
 /**
  * Notify every subscribed device.
@@ -17,14 +17,6 @@ import { deleteSubscription, isPushServiceEndpoint, listSubscriptions, putSubscr
  * way (`.github-private`#809): an empty denominator is not a clean result.
  */
 export async function notifyAll(kv, vapid, fetchImpl = fetch) {
-  // Records from before the TTL get one now, once (#119). A failed stamp is
-  // not a failed fan-out, for the same reason a failed renewal is not: the
-  // next fan-out tries again, and no device should go unpushed over it.
-  try {
-    await stampUntimed(kv);
-  } catch {
-    /* stamping only; see above */
-  }
   const stored = await listSubscriptions(kv);
   if (stored.length === 0) return { total: 0, sent: 0, pruned: 0, retry: 0, failed: 0, refused: 0 };
 
@@ -53,27 +45,7 @@ export async function notifyAll(kv, vapid, fetchImpl = fetch) {
     if (outcome === "gone") {
       await deleteSubscription(kv, sub.key);
       census.pruned++;
-    } else if (outcome === "ok") {
-      // A DELIVERED PUSH RENEWS THE RECORD'S TTL (#75). The page renews it on
-      // every load, but an approval notification opens the keeper, a different
-      // origin, so a person who only ever acts on approvals never loads this
-      // page and would age out while using notifications every day. A push
-      // service that accepted the push still tracks the device; when it stops,
-      // it says 404 or 410 and the record is pruned above. What the TTL still
-      // ages out is a record that is neither accepted nor gone.
-      //
-      // A FAILED RENEWAL IS NOT A FAILED FAN-OUT. KV throws on a write it will
-      // not take, e.g. two fan-outs renewing one key within its per-key write
-      // limit. The push was delivered either way, and the next delivery or page
-      // load renews it, so the error is dropped rather than leaving every later
-      // device in this loop unpushed.
-      try {
-        await putSubscription(kv, { endpoint: sub.endpoint, keys: sub.keys });
-      } catch {
-        /* renewal only; see above */
-      }
-      census.sent++;
-    }
+    } else if (outcome === "ok") census.sent++;
     else if (outcome === "retry") census.retry++;
     else census.failed++;
   }

@@ -22,10 +22,6 @@
 import { LIGHT, DARK, vars } from "./palette.js";
 import { scaleVars } from "./scale.js";
 import { compress } from "./title.js";
-import { instance } from "./instance.js";
-
-/** The monospace stack every code-ish run on the page uses: one place to change it. */
-export const MONO = "ui-monospace,SFMono-Regular,Menlo,monospace";
 
 // TWO BANDS, BECAUSE ONE THRESHOLD CANNOT SAY BOTH THINGS.
 //
@@ -55,25 +51,9 @@ export const MONO = "ui-monospace,SFMono-Regular,Menlo,monospace";
 // "this may have moved since"; the second says "nobody is publishing".
 const BEHIND_AFTER_HOURS = 2;
 const STALE_AFTER_HOURS = 24;
-const FUTURE_SKEW_MS = 5 * 60000;
 
 const esc = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-/**
- * A feed-supplied url is linkable only if it is https. esc() stops an attribute
- * breaking out but says nothing of the scheme, so a javascript:, data: or
- * protocol-relative url from a bad feed would otherwise become a live href.
- * Returns the url, or null for the caller to render as text.
- */
-function safeUrl(u) {
-  if (typeof u !== "string") return null;
-  try {
-    return new URL(u).protocol === "https:" && u === u.trim() ? u : null;
-  } catch {
-    return null;
-  }
-}
 
 /** "44 minutes", "3 hours", "2 days" — the largest unit that is still honest. */
 function humanAge(ms) {
@@ -92,16 +72,6 @@ const isBehind = (generatedAt, now) => hoursSince(generatedAt, now) > BEHIND_AFT
 function stamp(generatedAt, now, edgeTtlSeconds, what = "Board", extra = "") {
   const ageMs = now - Date.parse(generatedAt);
   const when = esc(generatedAt);
-  // A stamp ahead of the clock has a negative age, which is neither behind nor
-  // stale, so it used to read "less than a minute ago" forever. Past a few
-  // minutes of skew that is a bad feed or clock, not a fresh board: say so.
-  if (ageMs < -FUTURE_SKEW_MS) {
-    return `<div class="stamp stamp--stale" data-freshness="future">
-        <strong>This snapshot is dated in the future.</strong> ${esc(what)} claims it was projected at
-        <span class="mono">${when}</span>, which is ahead of this server's clock. Its age cannot be
-        trusted, so treat what follows as unverified, not as current.${extra}
-      </div>`;
-  }
   if (isStale(generatedAt, now)) {
     return `<div class="stamp stamp--stale" data-freshness="stale">
         <strong>This snapshot is old.</strong> ${esc(what)} projected at <span class="mono">${when}</span>,
@@ -147,11 +117,7 @@ function stamp(generatedAt, now, edgeTtlSeconds, what = "Board", extra = "") {
 const tile = (n, l) =>
   `<div class="tile"><div class="tile__n">${esc(n)}</div><div class="tile__l">${esc(l)}</div></div>`;
 
-const shortRepo = (r) => {
-  const s = String(r);
-  const p = instance().repoPrefix;
-  return s.startsWith(p) ? s.slice(p.length) : s;
-};
+const shortRepo = (r) => String(r).replace(/^bounded-systems\//, "");
 
 /** Text for assistive technology only — see `.visually-hidden` in STYLE. */
 const vh = (s) => `<span class="visually-hidden">${esc(s)}</span>`;
@@ -177,14 +143,6 @@ const vh = (s) => `<span class="visually-hidden">${esc(s)}</span>`;
  * The `·` is decoration and is hidden from assistive tech; the noun differs per
  * page ("issue", "pull request") and is passed in rather than guessed.
  *
- * EVERY HIDDEN `·` IS REPLACED BY A LITERAL COMMA IN THE NAME (#114). Hiding
- * the separator took the only boundary with it: between two runs of plain inline
- * text the name read "pull request 28unknown", and "prxissue 434" wherever the
- * engine did not insert a space of its own — the same hoped-for boundary the
- * `— ` exists to avoid. The comma is the part that is guaranteed: the spaces
- * around it may be trimmed or supplied by the engine, so the name is
- * "Title — prx, issue 434, unknown" give or take a space beside each comma.
- *
  * `marker` is null on the claims page (#10) and the slot is then omitted
  * entirely rather than rendered empty. The slot means "the board's numeric
  * rank" on issues.bounded.tools, so filling it with anything else — as the
@@ -199,16 +157,10 @@ const vh = (s) => `<span class="visually-hidden">${esc(s)}</span>`;
 const row = ({ marker, markerLabel = "", title, url, repo, number, noun, suffix = "" }) => {
   const c = compress(title);
   const routine = c.kind !== "plain";
-  const href = safeUrl(url);
-  // A url that fails safeUrl keeps its row, as text: dropping the row would hide
-  // work, linking it would hand a bad feed a live href.
-  const [open, close] = href
-    ? [`<a class="row__link" href="${esc(href)}">`, "</a>"]
-    : [`<span class="row__link">`, "</span>"];
   return `<li class="row${routine ? " row--routine" : ""}">${
     marker == null ? "" : `\n        <p class="row__score">${vh(markerLabel + " ")}${esc(marker)}</p>`
   }
-        ${open}
+        <a class="row__link" href="${esc(url)}">
           <span class="row__title">${
             routine
               ? `<span class="row__subject">${esc(c.subject)}</span> <span class="row__delta">${esc(c.delta)}</span>`
@@ -217,24 +169,11 @@ const row = ({ marker, markerLabel = "", title, url, repo, number, noun, suffix 
           <span class="row__where">${vh(" — ")}${esc(shortRepo(repo))}${
             number == null
               ? ""
-              : `<span aria-hidden="true"> · </span>${vh(", " + noun + " ")}${esc(number)}`
-          }${suffix ? `<span aria-hidden="true"> · </span>${vh(", ")}${esc(suffix)}` : ""}</span>
-        ${close}
+              : `<span aria-hidden="true"> · </span>${vh(noun + " ")}${esc(number)}`
+          }${suffix ? `<span aria-hidden="true"> · </span>${esc(suffix)}` : ""}</span>
+        </a>
       </li>`;
 };
-
-/**
- * A heading for the rows on a single-host page, for assistive technology only.
- *
- * Those three pages were an `<h1>` and then nothing: the lede, the stamp, the
- * tiles and up to seventy rows followed with no second heading, so heading
- * navigation — the first thing a screen-reader user tries — had one stop, at the
- * top. This is the second stop, immediately before the rows or the line that
- * says there are none. It is visually hidden because the sighted page already
- * shows where the list begins; the overview needs none, its sections each carry
- * a visible `<h2>`.
- */
-const listHeading = (text) => `<h2 class="visually-hidden">${esc(text)}</h2>`;
 
 /**
  * The rows, as a list.
@@ -318,7 +257,7 @@ const STYLE = `
       text-decoration-skip-ink:auto; }
     h2 a:hover { text-decoration-color:var(--accent); }
     .lede { color:var(--muted); margin:0 0 var(--space-7); }
-    .mono { font-family:${MONO}; font-size:var(--mono-optical); }
+    .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:var(--mono-optical); }
     .muted { color:var(--muted); font-size:var(--text-meta); }
     .stamp { border:1px solid var(--line); background:var(--card); border-radius:var(--radius-sm);
       padding:var(--space-3) var(--space-4); margin-bottom:var(--space-6);
@@ -356,7 +295,7 @@ const STYLE = `
     .board--railed .row { grid-template-columns:[score] var(--rail-width) [link] minmax(0,1fr);
       column-gap:var(--space-3); }
     .row__score { grid-column:score; grid-row:1; margin:0; padding-top:var(--space-3);
-      font-family:${MONO};
+      font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
       font-size:var(--text-small); color:var(--accent);
       text-align:right; font-variant-numeric:tabular-nums; }
     .row__link { grid-column:link; grid-row:1; display:block;
@@ -375,7 +314,7 @@ const STYLE = `
     .row__link:hover .row__title { text-decoration-color:var(--accent); }
     .row__where { display:block; margin:var(--space-1) 0 0; color:var(--muted);
       font-size:var(--text-small);
-      font-family:${MONO}; }
+      font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
 
     /* A question's text is CALLER-SUPPLIED and routinely carries an unbreakable
        token — a SHA, a run URL, an id. Left to wrap normally that sets the
@@ -403,13 +342,13 @@ const STYLE = `
     .row--routine .row__title { font-size:var(--text-meta); line-height:1.35;
       text-decoration:none; color:var(--muted); }
     .row--routine .row__subject { color:var(--fg); }
-    .row--routine .row__delta { font-family:${MONO};
+    .row--routine .row__delta { font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
       font-size:var(--text-label); color:var(--muted); white-space:nowrap; }
 
     .sec { margin:0 0 var(--space-8); }
     .sec__head { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-4);
       padding-bottom:var(--space-2); border-bottom:2px solid var(--line); }
-    .sec__n { margin:0; font-family:${MONO};
+    .sec__n { margin:0; font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
       font-size:var(--text-small); color:var(--muted); flex:none; }
     .sec__more { margin:var(--space-2) 0 0; }
     footer { margin-top:var(--space-10); padding-top:var(--space-5); border-top:1px solid var(--line); }
@@ -522,35 +461,17 @@ ${body}
 `;
 }
 
-/**
- * The shared footer line: every page says where the other three are.
- *
- * It is a `<nav>` so there is a landmark to jump to. The `<footer>` it sits in
- * is inside `<main>`, where a footer is NOT a contentinfo landmark, so without
- * this the only way to the other three hosts was to read past every row. `<nav>`
- * is a plain block with no margin, padding or border, so nothing moves on screen.
- */
+/** The shared footer line: every page says where the other three are. */
 function elsewhere(self) {
-  // A host this instance does not serve is not offered (instance.js).
-  const hosts = instance().hosts;
   const links = [
-    ["desk", "everything at a glance"],
-    ["issues", "what to pick up"],
-    ["claims", "what is already taken"],
-    ["prs", "what is awaiting a check"],
-  ].filter(([k]) => k !== self && hosts[k]);
-  if (!links.length) return "";
-  return `<nav aria-label="Other boards"><p class="muted">Also: ${links
-    .map(([k, what]) => `<a href="https://${hosts[k]}">${esc(hosts[k])}</a> — ${esc(what)}`)
-    .join("; ")}.</p></nav>`;
-}
-
-/** Where claimed work lives, or nothing when this instance serves no claims host. */
-function claimsPointer() {
-  const h = instance().hosts.claims;
-  return h
-    ? `<p class="muted">Work already spoken for is not listed here — it lives at <a href="https://${esc(h)}">${esc(h)}</a>.</p>`
-    : `<p class="muted">Work already spoken for is not listed here.</p>`;
+    ["desk", "https://desk.bounded.tools", "everything at a glance"],
+    ["issues", "https://issues.bounded.tools", "what to pick up"],
+    ["claims", "https://claims.bounded.tools", "what is already taken"],
+    ["prs", "https://prs.bounded.tools", "what is awaiting a check"],
+  ].filter(([k]) => k !== self);
+  return `<p class="muted">Also: ${links
+    .map(([k, href, what]) => `<a href="${href}">${esc(k)}.bounded.tools</a> — ${esc(what)}`)
+    .join("; ")}.</p>`;
 }
 
 // ── issues.bounded.tools ─────────────────────────────────────────────────────
@@ -614,15 +535,14 @@ export function renderIssues(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
   const description =
     "What is worth picking up next, ranked by the Front Desk board itself — the same projection a session reads before it claims work.";
   return page(
-    `Issues — ${instance().owner}`,
+    "Issues — Bounded Systems",
     description,
     `    <h1>Issues</h1>
     <p class="lede">${esc(description)}</p>
       ${stamp(d.generated_at, now, edgeTtlSeconds)}
       ${issueTiles(d)}
-      ${listHeading("Claimable issues")}
       ${issueRows(d)}
-      <footer>${issuesHeldBack(d)}${claimsPointer()}${elsewhere("issues")}</footer>`,
+      <footer>${issuesHeldBack(d)}<p class="muted">Work already spoken for is not listed here — it lives at <a href="https://claims.bounded.tools">claims.bounded.tools</a>.</p>${elsewhere("issues")}</footer>`,
     "",
     origin,
   );
@@ -650,7 +570,7 @@ export function renderClaims(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
         so the number only grows until someone drains it.</p>`
     : "";
   return page(
-    `Claims — ${instance().owner}`,
+    "Claims — Bounded Systems",
     description,
     `    <h1>Claims</h1>
     <p class="lede">${esc(description)}</p>
@@ -659,7 +579,6 @@ export function renderClaims(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
         ${tile(d.count, "claimed")}
         ${tile((d.withheld || {}).finished ?? 0, "finished, still labelled")}
       </div>
-      ${listHeading("Claimed work")}
       ${list}
       <footer>${held}<p class="muted">This page says <em>that</em> a row is claimed, never <em>by whom</em>: the public feed
         does not carry assignees, on purpose — it publishes the board's ranking, not a roster of who is
@@ -737,7 +656,7 @@ export function renderPrs(d, now = Date.now(), edgeTtlSeconds = 60, origin = nul
   // Shown even at zero, deliberately: `0 unknown` is positive evidence that the
   // rows WERE measured, and silence is indistinguishable from "not checked".
   return page(
-    `PRs — ${instance().owner}`,
+    "PRs — Bounded Systems",
     description,
     `    <h1>PRs</h1>
     <p class="lede">${esc(description)}</p>
@@ -748,7 +667,6 @@ export function renderPrs(d, now = Date.now(), edgeTtlSeconds = 60, origin = nul
         ${tile(c.not_measured, "not gated")}
         ${tile(c.unknown, "unknown")}
       </div>
-      ${listHeading("Open pull requests")}
       ${list}
       <footer><p class="muted">Every PR should name an issue that carries a live claim, and
         <code>pr-claim</code> checks it on each pull request. <strong>No live claim</strong> means the
@@ -768,21 +686,16 @@ export function renderPrs(d, now = Date.now(), edgeTtlSeconds = 60, origin = nul
 
 // `markerLabel` and `noun` are what the rank slot and the where-line MEAN on
 // each section, spelled out for assistive tech. They differ per section and the
-// row cannot guess them: the same position holds a board score under Issues and
-// a finding count under Repo health, which is precisely why the row takes them
-// as arguments rather than inferring one.
-//
-// A null `markerLabel` means the section has NO marker, whatever its feed puts
-// in `note` (desk#61). Claims and PRs match their own pages: the claims page
-// drops the slot (#10) and the PRs page drops the `#N` that only repeated the
-// where-line, so the overview must not bring either back.
+// row cannot guess them: the same position holds a board score under Issues, a
+// status under Claims and a PR number under PRs, which is precisely why the row
+// takes them as arguments rather than inferring one.
 const SECTION_COPY = {
   issues: { title: "Issues", label: "claimable", blurb: "what is worth picking up, ranked by the board",
     markerLabel: "Board score", noun: "issue" },
   claims: { title: "Claims", label: "claimed", blurb: "what is already spoken for",
-    markerLabel: null, noun: "issue" },
+    markerLabel: "Status", noun: "issue" },
   prs: { title: "PRs", label: "open", blurb: "changes awaiting a check",
-    markerLabel: null, noun: "pull request" },
+    markerLabel: "Pull request", noun: "pull request" },
   ci: { title: "Repo health", label: "with findings",
     blurb: "which public repos run the standard CI, and whether it passes — measured daily by the standard's own repo",
     markerLabel: "Findings", noun: "repo" },
@@ -805,11 +718,7 @@ const EMPTY_COPY = {
  */
 function ciSummary(s) {
   const t = s.totals;
-  // All four counts the sentence prints must be numbers: a changed schema would
-  // otherwise read "undefined of N repos call the standard: undefined green".
-  if (!t || ![t.caller?.present, t.caller?.absent, t.standard_run?.green, t.standard_run?.red].every(Number.isInteger)) {
-    return "";
-  }
+  if (!t || !t.caller || !t.standard_run) return "";
   const rows = t.rows ?? "?";
   const gaps = t.gaps ? ` ${esc(t.gaps)} could not be measured.` : "";
   const selftest = s.standard ? ` The standard's own selftest is ${esc(s.standard)}.` : "";
@@ -822,39 +731,15 @@ function ciSummary(s) {
   return `<p class="muted">${esc(t.caller.present)} of ${esc(rows)} public repos call the standard: ${esc(t.standard_run.green)} green, ${esc(t.standard_run.red)} red. ${esc(t.caller.absent)} do not call it.${dark}${gaps}${selftest}</p>`;
 }
 
-/**
- * Repo health's own age line. The snapshot is daily, so it is dated here and
- * judged against a daily cadence, not folded into the page stamp, which is
- * judged against the hourly lane (see selectOverview). The daily cron is
- * dropped and delayed like every other schedule here, so one missed run plus a
- * late next one already passes 48 hours while the lane is alive. 72 hours is two
- * missed runs in a row: the point at which "late" has become "stopped".
- */
-const CI_STALE_AFTER_HOURS = 72;
-function ciStamp(s, now) {
-  if (!s.generated_at || Number.isNaN(Date.parse(s.generated_at))) return "";
-  const when = esc(s.generated_at);
-  const age = esc(humanAge(now - Date.parse(s.generated_at)));
-  if (hoursSince(s.generated_at, now) > CI_STALE_AFTER_HOURS) {
-    return `<div class="stamp stamp--stale" data-ci-freshness="stale">
-        <strong>This snapshot is old.</strong> Measured at <span class="mono">${when}</span>,
-        ${age} ago — more than ${CI_STALE_AFTER_HOURS} hours. It is measured daily, so this means the
-        measurement stopped. Treat what follows as history.
-      </div>`;
-  }
-  return `<p class="muted" data-ci-freshness="fresh">Measured at <span class="mono">${when}</span>, ${age} ago.</p>`;
-}
-
-function overviewSection(s, now) {
+function overviewSection(s) {
   const copy = SECTION_COPY[s.key] || { title: s.key, label: "", blurb: "", markerLabel: "", noun: "item" };
   // A section with no host of its own links wherever its feed lives (repo
   // health links to the snapshot itself until a `ci.` host exists).
-  // No href and no host: this instance serves no page for the section (instance.js).
-  const link = s.href || (s.host ? `https://${s.host}` : null);
+  const link = s.href || `https://${s.host}`;
   // The heading carries the id the <section> points at, so each section is a
   // NAMED landmark rather than three anonymous regions a reader has to count.
   const heading = `<div class="sec__head">
-        <h2 id="${esc(s.key)}-h">${link ? `<a href="${esc(link)}">${esc(copy.title)}</a>` : esc(copy.title)}</h2>
+        <h2 id="${esc(s.key)}-h"><a href="${esc(link)}">${esc(copy.title)}</a></h2>
         <p class="sec__n">${s.ok ? `${esc(s.count)} ${esc(copy.label)}` : "unreadable"}</p>
       </div>`;
 
@@ -867,25 +752,25 @@ function overviewSection(s, now) {
       ${heading}
       <div class="stamp stamp--stale">
         <strong>This section could not be read.</strong> It is not empty — the feed behind
-        ${link ? `<a href="${esc(link)}">${esc(s.host)}</a>` : "this section"} did not answer in a way this page can stand behind,
+        <a href="${esc(link)}">${esc(s.host)}</a> did not answer in a way this page can stand behind,
         so nothing is shown rather than a count that would be made up.
       </div>
       <p class="muted mono">${esc(s.reason)}</p>
     </section>`;
   }
 
-  // RAILED ON EVERY SECTION, including those whose rows carry no marker (claims
-  // and PRs, by their null `markerLabel`). When only claims lacked a marker,
-  // measured on the live page that put their titles at 20px while the issues
-  // and prs titles sat at 90px, a 70px discontinuity down a page
+  // RAILED ON ALL THREE, including the section whose rows carry no marker. The
+  // public claims feed does not publish a status, so those rows render no marker
+  // at all — and measured on the live page that put their titles at 20px while
+  // the issues and prs titles sat at 90px, a 70px discontinuity down a page
   // built to be read in one pass. The board reserves the track; the row still
   // emits nothing into it.
   const body = s.items.length
     ? board(
         s.items.map((i) =>
           row({
-            marker: copy.markerLabel == null ? null : i.note ?? null,
-            markerLabel: copy.markerLabel ?? "",
+            marker: i.note ?? null,
+            markerLabel: copy.markerLabel,
             title: i.title,
             url: i.url,
             repo: i.repo,
@@ -906,7 +791,7 @@ function overviewSection(s, now) {
   // ranked, so their first rows are the alphabetically-first repositories and
   // the sentence says so. Issues is score-ranked and says nothing of the kind.
   const basis = s.key === "claims" || s.key === "prs" ? ", by repository" : "";
-  const more = !s.count || !link
+  const more = !s.count
     ? ""
     : s.count > s.items.length
       ? `<p class="muted sec__more">Showing the first ${esc(s.items.length)} of ${esc(s.count)}${basis} — the rest are at <a href="${esc(link)}">${esc(s.host)}</a>.</p>`
@@ -915,13 +800,19 @@ function overviewSection(s, now) {
   return `<section class="sec" id="${esc(s.key)}" aria-labelledby="${esc(s.key)}-h">
       ${heading}
       <p class="muted">${esc(copy.blurb)}</p>
-      ${s.key === "ci" ? ciStamp(s, now) : ""}
       ${s.key === "ci" ? ciSummary(s) : ""}
       ${body}
       ${more}
     </section>`;
 }
 
+/**
+ * The front door — desk.bounded.tools.
+ *
+ * Three questions on one page, each answered by the host that owns it and
+ * summarised here. The desk's own job is no longer to BE one of the lists; it is
+ * to say how much of each there is and hand the reader to the right one.
+ */
 /**
  * The notification opt-in, on the overview page only (#766).
  *
@@ -949,8 +840,6 @@ function overviewSection(s, now) {
  * plus a registered worker is the half that stands alone and is testable now.
  */
 function notifyOptIn() {
-  // A read-only instance serves no notify.js and takes no subscription (instance.js).
-  if (instance().readOnly) return "";
   return `<section class="notify" id="notify" hidden>
         <h2>Notifications</h2>
         <p class="muted" id="notify-state">Checking whether this browser can notify…</p>
@@ -959,13 +848,6 @@ function notifyOptIn() {
       <script src="/notify.js"></script>`;
 }
 
-/**
- * The front door — desk.bounded.tools.
- *
- * Three questions on one page, each answered by the host that owns it and
- * summarised here. The desk's own job is no longer to BE one of the lists; it is
- * to say how much of each there is and hand the reader to the right one.
- */
 export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60, origin = null) {
   const description =
     "The whole desk at a glance: what is open, what is claimed, and what is worth picking up next — each summarised from the feed its own host serves.";
@@ -978,10 +860,10 @@ export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60, origin 
         now,
         edgeTtlSeconds,
         "Oldest feed",
-        ` This is the <strong>oldest</strong> of the issues, claims and PRs sections below — the only age true of all of them. Repo health is measured daily and states its own age.`,
+        ` This is the <strong>oldest</strong> of the feeds below — the only age true of all of them.`,
       )
-    : `<div class="stamp stamp--stale"><strong>No board feed could be dated.</strong> The issues, claims
-        and PRs below carry no stamp, which means their feeds did not answer — not that there is nothing to show.</div>`;
+    : `<div class="stamp stamp--stale"><strong>No section could be dated.</strong> Nothing below is
+        vouched for by a stamp, which means no feed answered — not that there is nothing to show.</div>`;
 
   const incomplete = d.ok
     ? ""
@@ -991,13 +873,13 @@ export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60, origin 
         one that did not says so in its own words.</div>`;
 
   return page(
-    `Desk — ${instance().owner}`,
+    "Desk — Bounded Systems",
     description,
     `    <h1>Desk</h1>
     <p class="lede">${esc(description)}</p>
       ${head}
       ${incomplete}
-      ${d.sections.map((s) => overviewSection(s, now)).join("\n")}
+      ${d.sections.map(overviewSection).join("\n")}
       ${notifyOptIn()}
       <footer><p class="muted">Each host answers exactly one question, reads the feed live on every
         request, and fails closed rather than showing an empty list it cannot vouch for.</p></footer>`,
@@ -1212,7 +1094,7 @@ export function renderQueue(payload) {
         <h2 class="q__prompt">${esc(a.title ?? "An approval")}</h2>
         <p>${esc(a.body ?? "")}</p>
         <p class="muted">Raised <span class="mono">${esc(a.at ?? "at an unrecorded time")}</span> ·
-          ${safeUrl(a.url) ? `<a href="${esc(a.url)}">${esc(a.url)}</a>` : esc(a.url ?? "")}</p>
+          <a href="${esc(a.url)}">${esc(a.url)}</a></p>
       </section>`).join("\n")
           : `<div class="stamp"><strong>Nothing is waiting.</strong> This is empty, not unreadable —
         no approval ceremony is open. Windows are short, so an approval you were told about may
@@ -1271,7 +1153,7 @@ export function renderUnavailable(reason) {
  */
 export function renderOffline() {
   return page(
-    `Offline — ${instance().name}`,
+    "Offline — Front Desk",
     "The board could not be read because this device is offline.",
     `    <h1>Desk</h1>
       <div class="stamp stamp--stale"><strong>You are offline.</strong> This board is read live on

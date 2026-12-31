@@ -716,52 +716,6 @@ test("the sign count is still recorded on a login that raced nothing", async () 
   assert.equal((await getCredential(kv, credentialId)).signCount, 7);
 });
 
-test("a sign count that went backwards is recorded without lowering the stored high-water mark", async () => {
-  const kv = fakeKv();
-  const e = env({ SUBSCRIPTIONS: kv });
-  const { auth, credentialId } = await enrol(kv);
-
-  assert.ok((await signIn(kv, e, auth, { signCount: 10 })).ok);
-  // A clone's use, or the original's: either way the counter went backwards.
-  // Recorded, not enforced — the login still succeeds.
-  assert.ok((await signIn(kv, e, auth, { signCount: 4 })).ok);
-  const after = await getCredential(kv, credentialId);
-  assert.equal(after.signCount, 10, "the regressed value must not overwrite the high-water mark");
-  assert.equal(after.signCountRegressedTo, 4, "the regression is kept as evidence");
-  assert.equal(typeof after.signCountRegressedAt, "number");
-
-  // So a second regression is still judged against 10, not against 4.
-  assert.ok((await signIn(kv, e, auth, { signCount: 6 })).ok);
-  const again = await getCredential(kv, credentialId);
-  assert.equal(again.signCount, 10);
-  assert.equal(again.signCountRegressedTo, 6);
-});
-
-test("a keeper 2xx that does not name who approved promotes nothing", async () => {
-  const kv = fakeKv();
-  const { credentialId } = await register(kv);
-  const answering = (body) => async () =>
-    new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-  // Each of these is a 2xx the keeper should never send for a real redemption.
-  for (const body of [{}, { redeemed: null }, { redeemed: {} }, { redeemed: "yes" }, { redeemed: { credentialId: 7 } }]) {
-    const out = await activate(kv, { credentialId, authorizationId: GRANT }, Date.now(), answering(body));
-    assert.equal(out.ok, false, JSON.stringify(body));
-    assert.equal(out.status, 403);
-    assert.equal((await getCredential(kv, credentialId)).status, "pending", JSON.stringify(body));
-  }
-});
-
-test("a keeper error page that is not JSON is reported as the keeper's refusal, not as unreachable", async () => {
-  const kv = fakeKv();
-  const { credentialId } = await register(kv);
-  const page = async () => new Response("<html>bad gateway</html>", { status: 502 });
-  const out = await activate(kv, { credentialId, authorizationId: GRANT }, Date.now(), page);
-  assert.equal(out.ok, false);
-  assert.match(out.reason, /refused the grant/);
-  assert.doesNotMatch(out.reason, /could not be reached/);
-  assert.equal((await getCredential(kv, credentialId)).status, "pending");
-});
-
 test("an activation cannot promote a credential revoked while the grant was in flight", async () => {
   const kv = fakeKv();
   const { credentialId } = await register(kv);
@@ -859,24 +813,6 @@ test("THE ANSWER DOOR OPENS FOR A SESSION AND FOR NOTHING ELSE", async () => {
   // The RUNG does not move because a passkey was involved: this credential gates
   // viewing, and an answer is still information.
   assert.equal(stored.answer.rung, "human-reviewed");
-});
-
-test("AN ANSWER RECORDS WHICH CREDENTIAL GAVE IT, in the record and not in what a reader sees", async () => {
-  const kv = fakeKv();
-  const e = env({ SUBSCRIPTIONS: kv });
-  const { auth, credentialId } = await enrol(kv);
-  const cookie = cookieOf(await signIn(kv, e, auth));
-  const q = await putQuestion(kv, validateQuestion({ prompt: "ship it?", choices: ["yes", "no"], no_answer_policy: "block" }).value);
-
-  // A body that claims to be someone else changes nothing: `by` is written from
-  // the session, never taken from the caller.
-  const res = await req(e, `/human/${q.id}/answer`, { method: "POST", body: { value: "yes", by: "someone-else" }, cookie });
-  assert.equal(res.status, 200);
-  const stored = JSON.parse(kv.map.get(`question:${q.id}`));
-  assert.equal(stored.answer.by, credentialId);
-  // The per-question page is readable without a login, so the credential id is
-  // kept for audit and not added to the view.
-  assert.equal("by" in (await res.json()).answer, false);
 });
 
 // ── the queue (desk#65's actual ask) ────────────────────────────────────────

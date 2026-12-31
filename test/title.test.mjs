@@ -63,15 +63,12 @@ test("every row still renders as a distinct string", () => {
   // path and two SHAs, which is exactly where a basename or a 7-hex prefix could
   // collide. This covers the recorded feed, not the future; the href is
   // untouched either way, so a future collision is cosmetic.
-  // Numbered rows only: a repo-health row is told apart by its repo, and several
-  // repos share one summary sentence.
-  const numbered = rows.filter((r) => r.number != null);
   const rendered = new Set();
-  for (const r of numbered) {
+  for (const r of rows) {
     const c = compress(r.title);
     rendered.add(c.delta === null ? c.subject : `${c.subject}  ${c.delta}`);
   }
-  assert.equal(rendered.size, new Set(numbered.map((r) => r.url)).size);
+  assert.equal(rendered.size, new Set(rows.map((r) => r.url)).size);
 });
 
 test("compression is real, and measured on the worst row", () => {
@@ -128,19 +125,4 @@ test("anything unrecognised is returned untouched", () => {
     assert.equal(c.kind, "plain", `over-matched: ${JSON.stringify(s)}`);
     assert.equal(c.subject, s);
   }
-});
-
-test("an all-digit version is a version, not a SHA", () => {
-  // Calver and build numbers are all digits, and every digit is a hex digit.
-  // Sliced to seven, `20240101 → 20240102` reads `2024010 → 2024010`: the row
-  // says nothing changed. An abbreviated SHA with no a-f letter in it is the
-  // rarer case, and leaving one whole costs width, never meaning.
-  assert.equal(compress("chore(deps): bump x from 20240101 to 20240102").delta, "20240101 → 20240102");
-  assert.equal(compress("chore(deps): bump x from 1234567 to 1234568").delta, "1234567 → 1234568");
-  // A full object name is 40 hex whatever its letters; an abbreviation with a
-  // letter in it is still shortened.
-  assert.equal(
-    compress("chore(deps): bump x from 1234567890123456789012345678901234567890 to deadbeefcafe").delta,
-    "1234567 → deadbee",
-  );
 });

@@ -26,7 +26,6 @@
 
 import { b64url } from "./push.js";
 import { currentCredential } from "./login.js";
-import { listKeys } from "./kv.js";
 
 /** The rung an answer reaches, and the highest it ever can (desk#65). */
 export const ANSWER_RUNG = "human-reviewed";
@@ -133,13 +132,7 @@ export function questionIdFrom(url) {
   if (u.protocol !== "https:" || u.hostname !== DESK_HOSTNAME) return null;
   const m = /^\/human\/([^/]+)$/.exec(u.pathname);
   if (!m) return null;
-  // A broken escape throws on decode; it is not a question URL, so null.
-  let id;
-  try {
-    id = decodeURIComponent(m[1]);
-  } catch {
-    return null;
-  }
+  const id = decodeURIComponent(m[1]);
   return RE_QUESTION_ID.test(id) ? id : null;
 }
 
@@ -275,10 +268,15 @@ export async function getQuestion(kv, id) {
 export async function listQuestions(kv) {
   if (!kv) return [];
   const out = [];
-  for await (const { name } of listKeys(kv, PREFIX)) {
-    const q = parse(await kv.get(name));
-    if (q) out.push(q);
-  }
+  let cursor;
+  do {
+    const page = await kv.list({ prefix: PREFIX, cursor });
+    for (const { name } of page.keys) {
+      const q = parse(await kv.get(name));
+      if (q) out.push(q);
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
 
   return out.sort((x, y) => {
     const a = Date.parse(x.asked_at ?? "");
@@ -346,11 +344,16 @@ export async function questionViews(kv, now = Date.now()) {
   return (await listQuestions(kv)).map((q) => viewOf(q, now));
 }
 
+/** The ones a person could still answer — what the phone has any business raising. */
+export async function openQuestions(kv, now = Date.now()) {
+  return (await questionViews(kv, now)).filter((v) => v.status === "open");
+}
+
 /**
  * The longest-waiting question a person could still answer, or null.
  *
  * What the phone's ONE slot is filled from, and deliberately not
- * filtering `questionViews()`: that reads every record on file to answer a question
+ * `openQuestions()[…]`: that reads every record on file to answer a question
  * about a handful of them, on an endpoint anyone may call (see OPEN_PREFIX).
  * Here the pointer keys are already in ask order, so this is one list plus one
  * read of the record it lands on. It reads a second record only when a pointer
@@ -370,14 +373,19 @@ export async function questionViews(kv, now = Date.now()) {
  */
 export async function oldestOpenQuestion(kv, now = Date.now()) {
   if (!kv) return null;
-  for await (const { name } of listKeys(kv, OPEN_PREFIX)) {
-    // The id is the tail: `asked_at` holds colons, ids hold none.
-    const id = name.slice(name.lastIndexOf(":") + 1);
-    const rec = await getQuestion(kv, id);
-    if (!rec || Number.isNaN(Date.parse(rec.asked_at ?? ""))) continue;
-    const v = viewOf(rec, now);
-    if (v.status === "open") return v;
-  }
+  let cursor;
+  do {
+    const page = await kv.list({ prefix: OPEN_PREFIX, cursor });
+    for (const { name } of page.keys) {
+      // The id is the tail: `asked_at` holds colons, ids hold none.
+      const id = name.slice(name.lastIndexOf(":") + 1);
+      const rec = await getQuestion(kv, id);
+      if (!rec || Number.isNaN(Date.parse(rec.asked_at ?? ""))) continue;
+      const v = viewOf(rec, now);
+      if (v.status === "open") return v;
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
   return null;
 }
 
@@ -467,7 +475,7 @@ export async function mayList(request, env) {
  * NOTE the seam: this function stores an answer, it does not decide who may
  * give one. `mayAnswer` is that decision, and it refuses.
  */
-export async function answerQuestion(kv, id, answer, now = Date.now, by = null) {
+export async function answerQuestion(kv, id, answer, now = Date.now) {
   if (!kv) return { ok: false, status: 503, error: "no question store is configured on this deployment" };
   const rec = await getQuestion(kv, id);
   if (!rec) return { ok: false, status: 404, error: "no such question" };
@@ -487,13 +495,7 @@ export async function answerQuestion(kv, id, answer, now = Date.now, by = null) 
     ...rec,
     // The rung is written by this file, not taken from the caller. A body that
     // claims a higher one changes nothing about what the record says.
-    //
-    // `by` is the desk credential the session was admitted as, passed by the
-    // caller from the session and never read from the body. It stays in the
-    // record, for audit and for finding what a later-revoked credential
-    // answered, and `viewOf` does not return it: a question is readable at its
-    // own address without a login.
-    answer: { value, at: new Date(now()).toISOString(), rung: ANSWER_RUNG, ...(by ? { by } : {}) },
+    answer: { value, at: new Date(now()).toISOString(), rung: ANSWER_RUNG },
   };
   await kv.put(PREFIX + rec.id, JSON.stringify(stored), { expirationTtl: QUESTION_TTL_SECONDS });
   // An answered question is no longer askable, so it leaves the candidate set

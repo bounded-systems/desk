@@ -14,6 +14,7 @@ import {
   mayAnswer,
   mayList,
   oldestOpenQuestion,
+  openQuestions,
   putQuestion,
   questionIdFrom,
   questionUrlFor,
@@ -352,7 +353,7 @@ test("THE THREE KINDS IN ONE NAMESPACE STAY OUT OF EACH OTHER'S LISTINGS", async
   assert.deepEqual((await pendingApprovals(kv)).map((a) => a.url), ["https://keeper.bounded.tools/a/cer1"]);
 });
 
-test("only the questions a person could still answer have status open", async () => {
+test("openQuestions is only the ones a person could still answer", async () => {
   const kv = fakeKv();
   await putQuestion(kv, validateQuestion(ASK).value, at(T0), ids("open1"));
   await putQuestion(kv, validateQuestion({ ...ASK, prompt: "old" }).value, at("2026-01-01T00:00:00Z"), ids("closed1"));
@@ -360,9 +361,8 @@ test("only the questions a person could still answer have status open", async ()
   await answerQuestion(kv, "done1", { value: "yes" }, at("2026-09-01T10:00:00Z"));
 
   const now = Date.parse("2026-09-01T12:00:00Z");
-  const views = await questionViews(kv, now);
-  assert.deepEqual(views.filter((q) => q.status === "open").map((q) => q.id), ["open1"]);
-  assert.equal(views.length, 3, "the rest are still on file, just not open");
+  assert.deepEqual((await openQuestions(kv, now)).map((q) => q.id), ["open1"]);
+  assert.equal((await questionViews(kv, now)).length, 3, "the rest are still on file, just not open");
 });
 
 // ── what the phone shows: still ONE thing (#51, extended by #69) ─────────────
@@ -499,8 +499,4 @@ test("LISTING THE CORPUS NEEDS THE SAME CREDENTIAL ANSWERING DOES", async () => 
 
   // And an empty env is a refusal, not a throw and not an admission.
   assert.equal((await mayList(new Request("https://desk.bounded.tools/human.json"), {})).ok, false);
-});
-
-test("a malformed percent-escape in a question id is null, not a throw", () => {
-  assert.equal(questionIdFrom("https://desk.bounded.tools/human/%E0%A4%A"), null);
 });
