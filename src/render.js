@@ -117,12 +117,11 @@ function stamp(generatedAt, now, edgeTtlSeconds, what = "Board", extra = "") {
     // "behind" and "fresh" as the same banner. The sentence says it now, and
     // data-freshness lets a test assert the band without matching the
     // stylesheet (the trap render.test.mjs's `banner()` helper exists for).
+    //
+    // TWO SHORT SENTENCES, because a screen reader reads this before every row.
+    // The timestamp and the reasons are in the footer: see behindNote().
     return `<div class="stamp stamp--behind" data-freshness="behind">
-        <strong>${esc(what)} is behind.</strong> Projected at <span class="mono">${when}</span>,
-        <strong>${esc(humanAge(ageMs))} ago</strong>.
-        The publishing lane is scheduled hourly, but GitHub runs scheduled workflows best-effort and
-        drops slots under load — measured delivery is well under half, so gaps of several hours are
-        normal rather than a fault. Work listed here may have been picked up since.${extra}
+        <strong>${esc(what)} is ${esc(humanAge(ageMs))} behind.</strong> Listed work may have been taken since.
       </div>`;
   }
   // THE OLD SENTENCE HERE WAS FALSE AND IT MATTERED (#809). It read "cached at
@@ -144,8 +143,30 @@ function stamp(generatedAt, now, edgeTtlSeconds, what = "Board", extra = "") {
       </div>`;
 }
 
+/** The exact time and the reasons behind a `behind` banner, for the footer. Empty in every other band. */
+function behindNote(generatedAt, now, what = "Board", extra = "") {
+  if (!isBehind(generatedAt, now) || isStale(generatedAt, now)) return "";
+  return `<p class="muted">${esc(what)} projected at <span class="mono">${esc(generatedAt)}</span>,
+        ${esc(humanAge(now - Date.parse(generatedAt)))} ago.
+        The publishing lane is scheduled hourly, but GitHub runs scheduled workflows best-effort and
+        drops slots under load — measured delivery is well under half, so gaps of several hours are
+        normal rather than a fault.${extra}</p>`;
+}
+
 const tile = (n, l) =>
   `<div class="tile"><div class="tile__n">${esc(n)}</div><div class="tile__l">${esc(l)}</div></div>`;
+
+/**
+ * The number tiles, and the same numbers as one sentence for assistive tech.
+ *
+ * Each tile is two blocks, so a screen reader stops on "109" and again on
+ * "open", with nothing joining them. The tiles are hidden from it and `spoken`
+ * is read instead: every number a tile shows must be in that sentence.
+ */
+const tiles = (spoken, ...items) => `<p class="visually-hidden">${esc(spoken)}</p>
+      <div class="desk__tiles" aria-hidden="true">
+        ${items.join("\n        ")}
+      </div>`;
 
 const shortRepo = (r) => {
   const s = String(r);
@@ -196,7 +217,7 @@ const vh = (s) => `<span class="visually-hidden">${esc(s)}</span>`;
  * The marker stays OUTSIDE the anchor: it is not what you navigate to, and the
  * `<ol>` already announces position.
  */
-const row = ({ marker, markerLabel = "", title, url, repo, number, noun, suffix = "" }) => {
+const row = ({ marker, markerLabel = "", title, url, repo, number, noun, suffix = "", suffixLabel = "" }) => {
   const c = compress(title);
   const routine = c.kind !== "plain";
   const href = safeUrl(url);
@@ -218,7 +239,7 @@ const row = ({ marker, markerLabel = "", title, url, repo, number, noun, suffix 
             number == null
               ? ""
               : `<span aria-hidden="true"> · </span>${vh(", " + noun + " ")}${esc(number)}`
-          }${suffix ? `<span aria-hidden="true"> · </span>${vh(", ")}${esc(suffix)}` : ""}</span>
+          }${suffix ? `<span aria-hidden="true"> · </span>${vh(", " + suffixLabel)}${esc(suffix)}` : ""}</span>
         ${close}
       </li>`;
 };
@@ -564,10 +585,12 @@ function claimsPointer() {
 // rather than a signal, and it is the claims page's number now.
 function issueTiles(d) {
   const w = d.withheld || {};
-  return `<div class="desk__tiles">
-        ${tile(d.items.length, "shown")}
-        ${tile(w.claimable ?? "?", "claimable")}
-      </div>`;
+  const n = d.items.length;
+  return tiles(
+    `${n} issue${n === 1 ? "" : "s"} shown, ${w.claimable ?? "an unknown number"} claimable.`,
+    tile(n, "shown"),
+    tile(w.claimable ?? "?", "claimable"),
+  );
 }
 
 function issueRows(d) {
@@ -622,7 +645,7 @@ export function renderIssues(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
       ${issueTiles(d)}
       ${listHeading("Claimable issues")}
       ${issueRows(d)}
-      <footer>${issuesHeldBack(d)}${claimsPointer()}${elsewhere("issues")}</footer>`,
+      <footer>${behindNote(d.generated_at, now)}${issuesHeldBack(d)}${claimsPointer()}${elsewhere("issues")}</footer>`,
     "",
     origin,
   );
@@ -655,13 +678,14 @@ export function renderClaims(d, now = Date.now(), edgeTtlSeconds = 60, origin = 
     `    <h1>Claims</h1>
     <p class="lede">${esc(description)}</p>
       ${stamp(d.generated_at, now, edgeTtlSeconds)}
-      <div class="desk__tiles">
-        ${tile(d.count, "claimed")}
-        ${tile((d.withheld || {}).finished ?? 0, "finished, still labelled")}
-      </div>
+      ${tiles(
+        `${d.count} claimed, ${(d.withheld || {}).finished ?? 0} finished but still labelled.`,
+        tile(d.count, "claimed"),
+        tile((d.withheld || {}).finished ?? 0, "finished, still labelled"),
+      )}
       ${listHeading("Claimed work")}
       ${list}
-      <footer>${held}<p class="muted">This page says <em>that</em> a row is claimed, never <em>by whom</em>: the public feed
+      <footer>${behindNote(d.generated_at, now)}${held}<p class="muted">This page says <em>that</em> a row is claimed, never <em>by whom</em>: the public feed
         does not carry assignees, on purpose — it publishes the board's ranking, not a roster of who is
         working on what. The claimant is named in the claim comment on the issue itself.</p>${elsewhere("claims")}</footer>`,
     "",
@@ -707,6 +731,8 @@ export function renderPrs(d, now = Date.now(), edgeTtlSeconds = 60, origin = nul
             number: i.number,
             noun: "pull request",
             suffix: CLAIM_SUFFIX[i.claim] ?? CLAIM_SUFFIX.unknown,
+            // "unknown" alone does not say what is unknown until the footer does.
+            suffixLabel: "claim check: ",
           }),
         ),
       )
@@ -741,16 +767,17 @@ export function renderPrs(d, now = Date.now(), edgeTtlSeconds = 60, origin = nul
     description,
     `    <h1>PRs</h1>
     <p class="lede">${esc(description)}</p>
-      ${stamp(d.generated_at, now, edgeTtlSeconds, "PRs")}
-      <div class="desk__tiles">
-        ${tile(d.count, "open")}
-        ${tile(c.non_compliant, "no live claim")}
-        ${tile(c.not_measured, "not gated")}
-        ${tile(c.unknown, "unknown")}
-      </div>
+      ${stamp(d.generated_at, now, edgeTtlSeconds, "PR list")}
+      ${tiles(
+        `${d.count} open pull request${d.count === 1 ? "" : "s"}. Claim check: ${c.non_compliant} no live claim, ${c.not_measured} not gated, ${c.unknown} unknown.`,
+        tile(d.count, "open"),
+        tile(c.non_compliant, "no live claim"),
+        tile(c.not_measured, "not gated"),
+        tile(c.unknown, "unknown"),
+      )}
       ${listHeading("Open pull requests")}
       ${list}
-      <footer><p class="muted">Every PR should name an issue that carries a live claim, and
+      <footer>${behindNote(d.generated_at, now, "PR list")}<p class="muted">Every PR should name an issue that carries a live claim, and
         <code>pr-claim</code> checks it on each pull request. <strong>No live claim</strong> means the
         gate ran and the PR named no open, claimed issue. <strong>Not gated</strong> is not a failure —
         the check has not been adopted in that repo yet. <strong>Unknown</strong> means this projection
@@ -972,14 +999,9 @@ export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60, origin 
 
   // A page that could not date ANY of its sections cannot state its own
   // freshness, and the one thing every page here must do is say how old it is.
+  const oldest = ` This is the <strong>oldest</strong> of the issues, claims and PRs sections on this page — the only age true of all of them. Repo health is measured daily and states its own age.`;
   const head = d.generated_at
-    ? stamp(
-        d.generated_at,
-        now,
-        edgeTtlSeconds,
-        "Oldest feed",
-        ` This is the <strong>oldest</strong> of the issues, claims and PRs sections below — the only age true of all of them. Repo health is measured daily and states its own age.`,
-      )
+    ? stamp(d.generated_at, now, edgeTtlSeconds, "Oldest feed", oldest)
     : `<div class="stamp stamp--stale"><strong>No board feed could be dated.</strong> The issues, claims
         and PRs below carry no stamp, which means their feeds did not answer — not that there is nothing to show.</div>`;
 
@@ -999,7 +1021,7 @@ export function renderOverview(d, now = Date.now(), edgeTtlSeconds = 60, origin 
       ${incomplete}
       ${d.sections.map((s) => overviewSection(s, now)).join("\n")}
       ${notifyOptIn()}
-      <footer><p class="muted">Each host answers exactly one question, reads the feed live on every
+      <footer>${behindNote(d.generated_at, now, "Oldest feed", oldest)}<p class="muted">Each host answers exactly one question, reads the feed live on every
         request, and fails closed rather than showing an empty list it cannot vouch for.</p></footer>`,
     APP_HEAD,
     origin,
