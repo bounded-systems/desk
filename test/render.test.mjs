@@ -151,8 +151,10 @@ test("the number tiles are heard as one sentence, before the list heading", () =
   }
 });
 
-test("the notification state is a live region, so a change after the button is spoken", () => {
-  assert.match(renderOverview(overview(), AT, 60), /<p class="muted" id="notify-state" role="status">/);
+// notify.js rewrites this line on every page load, so a live region here would
+// speak on a plain visit.
+test("the notification state is plain text in the page as served", () => {
+  assert.match(renderOverview(overview(), AT, 60), /<p class="muted" id="notify-state">/);
 });
 
 test("stopped: past a day is still the alarm, and says the lane stopped", () => {
@@ -567,7 +569,7 @@ test("repo health states its own age, and is old only past two missed daily runs
   // The page stamp renders the page's own age (3h here, fixed by the fixture);
   // that the snapshot is kept out of it is select.test.mjs's assertion.
   assert.equal(banner(normal), "stamp--behind");
-  assert.match(normal, /<strong>3 hours ago<\/strong>/);
+  assert.match(normal, /<strong>Oldest feed is 3 hours behind\.<\/strong>/);
 
   // One missed run and a late next one (50h) is still a live lane: no alarm.
   const late = at("2026-08-26T18:00:00Z");

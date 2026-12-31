@@ -980,7 +980,7 @@ function notifyOptIn() {
   if (instance().readOnly) return "";
   return `<section class="notify" id="notify" hidden>
         <h2>Notifications</h2>
-        <p class="muted" id="notify-state" role="status">Checking whether this browser can notify…</p>
+        <p class="muted" id="notify-state">Checking whether this browser can notify…</p>
         <p><button type="button" id="notify-btn" hidden>Enable notifications</button></p>
       </section>
       <script src="/notify.js"></script>`;
