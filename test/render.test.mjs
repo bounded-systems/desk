@@ -103,7 +103,56 @@ test("behind: hours old is reported, and reported as normal rather than broken",
   // Informational wording. At the measured cadence this band is on often, and an
   // always-red banner is one nobody reads (#139) — so it must not say "broken".
   assert.match(html, /best-effort/);
-  assert.match(html, /may have been picked up since/);
+  assert.match(html, /may have been taken since/);
+});
+
+// What a screen reader meets before the rows: how old, and why that matters.
+// The timestamp, which may be read digit by digit, and the reasons come last.
+test("behind: the banner is two short sentences, and the footer has the rest", () => {
+  for (const [html, what] of [
+    [renderIssues(board(), AT, 60), "Board"],
+    [renderClaims(claims(), AT, 60), "Board"],
+    [renderPrs(prs(), AT, 60), "PR list"],
+    [renderOverview(overview(), AT, 60), "Oldest feed"],
+  ]) {
+    const said = /<div class="stamp stamp--behind"[^>]*>([\s\S]*?)<\/div>/.exec(html)[1];
+    assert.equal(
+      said.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim(),
+      `${what} is 3 hours behind. Listed work may have been taken since.`,
+    );
+    const footer = html.slice(html.indexOf("<footer>"));
+    assert.ok(footer.includes(`${what} projected at <span class="mono">2026-08-25T12:00:00Z</span>`), what);
+    assert.match(footer, /best-effort/);
+  }
+});
+
+test("only the behind band moves its explanation to the footer", () => {
+  for (const at of [FRESH, Date.parse("2026-08-27T12:00:00Z"), Date.parse("2026-08-25T09:00:00Z")]) {
+    const html = renderIssues(board(), at, 60);
+    assert.doesNotMatch(html.slice(html.indexOf("<footer>")), /projected at/);
+  }
+});
+
+test("the number tiles are heard as one sentence, before the list heading", () => {
+  const counts = compliance({ non_compliant: 3, not_measured: 5, unknown: 7 });
+  for (const [html, sentence] of [
+    [renderIssues(board({ withheld: { claimable: 41 } }), AT, 60), `${board().items.length} issues? shown, 41 claimable\\.`],
+    [renderIssues(board({ withheld: {} }), AT, 60), `${board().items.length} issues? shown, an unknown number claimable\\.`],
+    [renderClaims(claims({ count: 2 }), AT, 60), "2 claimed, 3 finished but still labelled\\."],
+    [renderPrs(prs({ count: 15, compliance: counts }), AT, 60),
+      "15 open pull requests\\. Claim check: 3 no live claim, 5 not gated, 7 unknown\\."],
+    [renderPrs(prs({ count: 1 }), AT, 60), "1 open pull request\\. Claim check: [^<]*"],
+  ]) {
+    assert.match(
+      html,
+      new RegExp(`<p class="visually-hidden">${sentence}</p>\\s*<div class="desk__tiles" aria-hidden="true">`),
+    );
+    assert.ok(html.indexOf("desk__tiles\" aria-hidden") < html.indexOf('<h2 class="visually-hidden">'), sentence);
+  }
+});
+
+test("the notification state is a live region, so a change after the button is spoken", () => {
+  assert.match(renderOverview(overview(), AT, 60), /<p class="muted" id="notify-state" role="status">/);
 });
 
 test("stopped: past a day is still the alarm, and says the lane stopped", () => {
@@ -321,10 +370,10 @@ test("the PR page renders rows, the claim state, and the age", () => {
   // The rank slot is GONE on this page: it printed `#1001` while the where-line
   // printed `prx · 1001`, the same number twice, one of them without the repo
   // that gives it meaning. The where-line is the one that survives.
-  assert.equal(whereText(html), "— prx · , pull request 1001 · , no live claim");
+  assert.equal(whereText(html), "— prx · , pull request 1001 · , claim check: no live claim");
   // #114: every hidden separator leaves a literal boundary in the name. Before,
   // this was "— prxpull request 1001no live claim".
-  assert.equal(whereName(html), "— prx, pull request 1001, no live claim");
+  assert.equal(whereName(html), "— prx, pull request 1001, claim check: no live claim");
   assert.doesNotMatch(html, /class="row__score"/);
   assert.match(html, /no live claim/);
   assert.match(html, /3 hours ago/);
@@ -363,8 +412,8 @@ test("an unrecognised claim state renders as unknown", () => {
   const html = renderPrs(
     prs({ items: [{ repo: "bounded-systems/prx", number: 1, title: "x", url: "https://e/1", labels: [], claim: "from-a-newer-producer" }] }),
     AT, 60);
-  assert.equal(whereText(html), "— prx · , pull request 1 · , unknown");
-  assert.equal(whereName(html), "— prx, pull request 1, unknown");
+  assert.equal(whereText(html), "— prx · , pull request 1 · , claim check: unknown");
+  assert.equal(whereName(html), "— prx, pull request 1, claim check: unknown");
   assert.doesNotMatch(html, /undefined/);
 });
 
